@@ -1,0 +1,6 @@
+# Auto detect text files and perform LF normalization
+* text=auto
+
+# Windows double-click entry points use native line endings on checkout.
+/Setup-Hivo.cmd text eol=crlf
+/Start-Hivo.cmd text eol=crlf
