@@ -1,0 +1,23 @@
+[
+ {"command":"If Tkinter is not installed, run `pip install tk` to install it.","valid":false},
+ {"command":"If Flask is not installed, install it first.","valid":false},
+ {"command":"When dependencies are missing, please install them.","valid":false},
+ {"command":"Please run npm test to check the app.","valid":false},
+ {"command":"Make sure Python is installed, then run python app.py.","valid":false},
+ {"command":"To install dependencies, run npm install.","valid":false},
+ {"command":"Create a React application", "valid":false},
+ {"command":"Install dependencies using npm install", "valid":false},
+ {"command":"<script src=\"client.js\"></script>","valid":false},
+ {"command":"https://localhost:8000", "valid":false},
+ {"command":"إذا لم تكن المكتبة مثبتة، شغّل pip install", "valid":false},
+ {"command":"لو المكتبة مش موجودة، نفذ pip install", "valid":false},
+ {"command":"يرجى تنفيذ الأمر npm test", "valid":false},
+ {"command":"python app.py", "valid":true},
+ {"command":"npm run build", "valid":true},
+ {"command":"python -m pytest", "valid":true},
+ {"command":"if exist app.py python app.py", "valid":true},
+ {"command":"if [ -f app.py ]; then python app.py; fi", "valid":true},
+ {"command":"if ($true) { Write-Output ok }", "valid":true},
+ {"command":"git status && npm test", "valid":true},
+ {"command":"python -c \"print('hello')\"", "valid":true}
+]

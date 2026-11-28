@@ -1,0 +1,119 @@
+/* Integration-specific refinements. The shared design system is studio-theme.css. */
+.studio-shell .studio-dialog { width: min(540px, calc(100vw - 32px)); max-height: 80vh; overflow: auto; padding: 24px; border: 1px solid var(--studio-border); border-radius: 26px; background: var(--studio-surface); color: var(--studio-text); box-shadow: 0 28px 100px #0003; }
+.studio-shell .studio-dialog > header { display: flex; justify-content: space-between; align-items: center; gap: 20px; }
+.studio-shell .studio-dialog h2 { margin: 0; font-size: 23px; letter-spacing: -.7px; }
+.studio-shell .studio-dialog-intro { color: var(--studio-muted); font-size: 13px; line-height: 1.7; }
+.studio-shell .studio-dialog-empty { display: flex; flex-direction: column; align-items: center; padding: 32px 12px; text-align: center; gap: 12px; }
+.studio-shell .studio-dialog-empty h3 { margin: 4px 0 0; font-size: 18px; }
+.studio-shell .studio-dialog-empty p { max-width: 390px; line-height: 1.7; color: var(--studio-muted); margin: 0; font-size: 14px; }
+.studio-shell .studio-dialog-primary { background: var(--studio-accent); color: #282012; display: flex; align-items: center; gap: 12px; justify-content: center; width: 100%; min-height: 44px; font-weight: 600; border-radius: 12px; }
+.studio-shell .studio-history-list { display: grid; gap: 5px; }
+.studio-shell .studio-history-list > button { display: flex; align-items: center; gap: 12px; text-align: left; padding: 12px 5px; border-bottom: 1px solid var(--studio-border); }
+.studio-shell .studio-history-list > button > span:nth-child(2) { display: grid; flex: 1; gap: 5px; min-width: 0; }
+.studio-shell .studio-history-list strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 550; }
+.studio-shell .studio-history-list small { color: var(--studio-muted); font-size: 11px; }
+.studio-shell .thread-entry-label { display: flex; align-items: center; gap: 8px; }
+.studio-shell .pre-session-error-banner strong { color: var(--studio-danger) !important; }
+.studio-shell .pre-session-error-banner span { color: var(--studio-text) !important; }
+.studio-shell .studio-advanced-tools { display: flex; gap: 7px; flex-wrap: wrap; }
+.studio-shell .studio-advanced-tools button { display: flex; align-items: center; gap: 7px; padding: 9px 11px; background: var(--studio-surface-muted); border: 1px solid var(--studio-border); font-size: 12px; }
+.studio-shell .studio-dialog-primary { background: var(--studio-amber); }
+
+/* 2026-11-27: quiet chat, readable content and accessible action menus. */
+.studio-shell .studio-conversation { gap: 12px; }
+.studio-shell .session-active .thread-feed { gap: 19px; }
+.studio-shell .markdown-message { font-size: 16px; line-height: 1.72; gap: 13px; }
+.studio-shell .markdown-message h3 { font-size: 23px; line-height: 1.32; font-weight: 690; margin-top: 13px; }
+.studio-shell .markdown-message h4 { font-size: 19px; line-height: 1.4; font-weight: 650; margin-top: 9px; }
+.studio-shell .session-active .composer-input-frame textarea { font-size: 15px; line-height: 1.55; }
+.studio-shell .session-active .composer-chip { font-size: 12px; min-height: 32px; padding: 6px 9px; }
+.studio-shell .session-active .footer-pill { font-size: 12px; }
+.studio-shell .thread-entry-label { font-size: 12px; }
+.studio-shell .studio-icon--plain { border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.studio-shell .studio-icon--plain svg { fill: none; filter: none; stroke: currentColor; }
+.studio-shell .project-group-header { grid-template-columns: minmax(0,1fr) auto auto; }
+.studio-shell .project-group-title strong { font-size: 13px; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.studio-shell .project-session-item { grid-template-columns: minmax(0,1fr) 28px auto; }
+.studio-shell .project-session-title { font-size: 12px; }
+.studio-shell .project-session-workspace { font-size: 11px; }
+.studio-shell .project-session-main { min-width: 0; }
+.studio-shell .sidebar-overflow-holder { position: relative; display: flex; align-items: center; flex: 0 0 auto; }
+.studio-shell .sidebar-overflow-holder > button { min-width: 27px; height: 29px; display: grid; place-items: center; border-radius: 8px; color: var(--studio-sidebar-muted); }
+.studio-shell .project-session-menu-button { opacity: 0.4; }
+.studio-shell .project-session-item:hover .project-session-menu-button,
+.studio-shell .project-session-item:focus-within .project-session-menu-button,
+.studio-shell .project-session-menu-button[aria-expanded="true"] { opacity: 1; }
+.studio-shell .sidebar-overflow-menu { position: absolute; z-index: 90; right: 0; top: calc(100% + 4px); width: 195px; padding: 6px; border-radius: 13px; border: 1px solid var(--studio-border-strong); background: var(--studio-sidebar-bg); box-shadow: 0 14px 30px #0006; }
+.studio-shell .sidebar-overflow-menu button { width: 100%; display: flex; align-items: center; gap: 11px; padding: 10px; border-radius: 9px; font-size: 12px; text-align: left; color: var(--studio-sidebar-text); }
+.studio-shell .sidebar-overflow-menu button:last-child { color: var(--studio-sidebar-muted); }
+.studio-shell .studio-rename-form { display: grid; gap: 12px; padding: 13px 0 0; }
+.studio-shell .studio-rename-form label { font-weight: 600; font-size: 13px; }
+.studio-shell .studio-rename-form input { width: 100%; padding: 12px 14px; border-radius: 11px; border: 1px solid var(--studio-border); background: var(--studio-surface-muted); color: var(--studio-text); font-size: 15px; }
+.studio-shell .studio-rename-actions { display: flex; gap: 10px; justify-content: flex-end; }
+.studio-shell .studio-rename-actions button { padding: 9px 16px; border-radius: 10px; }
+.studio-shell .studio-rename-actions .studio-dialog-primary { width: auto; min-height: 37px; }
+
+/* One inline execution disclosure instead of overlapping Thought Chain + Phase cards. */
+.studio-shell .studio-phase-card { padding: 8px 1px 11px; border: 0; border-bottom: 1px solid var(--studio-border); border-radius: 0; background: transparent; box-shadow: none; }
+.studio-shell .studio-phase-summary { gap: 9px; min-height: 32px; }
+.studio-shell .studio-phase-summary strong { font-size: 13px; font-weight: 600; letter-spacing: 0; }
+.studio-shell .studio-phase-summary small { font-size: 12px; }
+.studio-shell .studio-phase-body { border: 0; padding: 7px 0 0 8px; margin: 0; }
+.studio-shell .studio-task-list { margin: 0; gap: 4px; }
+.studio-shell .studio-task-list > li { display: block; padding: 0; min-height: 28px; background: transparent; border-radius: 0; }
+.studio-shell .studio-task-list > li::before { display: none; }
+.studio-shell .studio-step-toggle { display: flex; align-items: center; width: 100%; gap: 10px; padding: 7px 8px; border-radius: 9px; color: inherit; font-size: 13px; line-height: 1.4; text-align: left; }
+.studio-shell .studio-step-toggle > span:nth-child(2) { flex: 1; }
+.studio-shell .studio-step-open { transform: rotate(90deg); }
+.studio-shell .studio-task-mark { background: transparent; color: var(--studio-muted); border: 0; box-shadow: none; }
+.studio-shell .is-done .studio-task-mark { background: transparent; color: var(--studio-success); }
+.studio-shell .is-in_progress .studio-task-mark { background: transparent; color: var(--studio-sage); border: 0; box-shadow: none; }
+.studio-shell .studio-step-detail { margin: 1px 8px 10px 36px; padding-left: 11px; border-left: 2px solid var(--studio-border); font-size: 12px; color: var(--studio-muted); line-height: 1.7; }
+.studio-shell .studio-inline-current { margin: 4px 0 0 26px; font-size: 12px; line-height: 1.55; color: var(--studio-muted); }
+.studio-shell .studio-phase-links { grid-template-columns: repeat(2, max-content); gap: 9px; border: 0; }
+.studio-shell .studio-phase-links > button { width: auto; font-size: 12px; }
+.studio-shell .studio-current-step { font-size: 12px; margin: 7px 0 4px; }
+.studio-shell .studio-quiet-status { padding: 4px 0 7px; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.studio-shell .studio-quiet-status .thread-status-head { display: flex; align-items: center; gap: 9px; }
+.studio-shell .studio-quiet-status .thread-status-head strong { font-size: 12px; font-weight: 550; color: var(--studio-muted); }
+.studio-shell .studio-quiet-status .thread-status-head small { font-size: 11px; color: var(--studio-muted); }
+.studio-shell .studio-status-details { font-size: 12px; color: var(--studio-muted); padding: 6px 0 2px 14px; }
+.studio-shell .studio-status-details summary { cursor: pointer; }
+.studio-shell .studio-status-details p { overflow-wrap: anywhere; line-height: 1.6; }
+
+/* Small independent menus live in the composer, not in advanced provider settings. */
+.studio-shell .composer-menu-anchor { position: relative; display: inline-flex; min-width: 0; }
+.studio-shell .composer-popover { position: absolute; z-index: 70; bottom: calc(100% + 11px); left: 0; width: min(290px, calc(100vw - 75px)); display: grid; gap: 3px; padding: 9px; border: 1px solid var(--studio-border); border-radius: 15px; background: var(--studio-surface-raised); color: var(--studio-text); box-shadow: 0 18px 35px #0005; }
+.studio-shell .composer-popover strong { font-size: 13px; margin: 4px 7px 6px; }
+.studio-shell .composer-popover button { display: flex; align-items: center; justify-content: flex-start; gap: 9px; width: 100%; padding: 10px; border-radius: 9px; text-align: left; font-size: 13px; color: var(--studio-text); }
+.studio-shell .composer-popover button > span { min-width: 0; flex: 1; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+.studio-shell .composer-popover button:hover:not(:disabled) { background: var(--studio-surface-muted); }
+.studio-shell .composer-popover p { font-size: 11px; line-height: 1.6; margin: 5px 7px 3px; color: var(--studio-muted); }
+.studio-shell .composer-popover .composer-menu-error { color: var(--studio-danger); }
+.studio-shell .composer-attachments { display: flex; gap: 6px; flex-wrap: wrap; }
+.studio-shell .composer-attachments > span { display: inline-flex; align-items: center; gap: 5px; max-width: 180px; padding: 5px 9px; border-radius: 8px; background: var(--studio-surface-muted); color: var(--studio-text); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
+.studio-shell .composer-attachments button { display: grid; place-items: center; padding: 2px; border-radius: 5px; }
+.studio-shell .studio-collapsed-code { border: 1px solid var(--studio-border); border-radius: 11px; }
+.studio-shell .studio-collapsed-code summary { padding: 11px 13px; font-size: 13px; color: var(--studio-muted); cursor: pointer; }
+.studio-shell .studio-collapsed-code pre { margin: 0; padding: 12px; border-top: 1px solid var(--studio-border); }
+
+/* Compact outcome reports are inline text, not another prominent card. */
+.studio-shell .studio-outcome-inline { border: 0; border-left: 2px solid var(--studio-border); background: transparent; border-radius: 0; box-shadow: none; margin: 0 0 0 8px; padding: 3px 0 4px 14px; display: grid; gap: 7px; }
+.studio-shell .studio-outcome-inline .thread-callout-header { padding: 0; border: 0; display: flex; align-items: baseline; flex-wrap: wrap; gap: 10px; }
+.studio-shell .studio-outcome-inline .thread-callout-header strong { font-size: 13px; font-weight: 600; }
+.studio-shell .studio-outcome-inline .thread-callout-header span { font-size: 12px; color: var(--studio-muted); }
+.studio-shell .studio-outcome-inline > p, .studio-shell .studio-outcome-inline .markdown-message { margin: 0; padding: 0; font-size: 14px; line-height: 1.65; }
+.studio-shell .studio-outcome-inline.failed { border-left-color: var(--studio-danger); }
+.studio-shell .studio-step-detail { display: grid; gap: 4px; }
+.studio-shell .studio-step-detail > p { margin: 0; }
+.studio-shell .studio-step-detail > small { font-size: 11px; color: var(--studio-muted); }
+
+/* Lightweight, user-selectable outlined identity icons and a real chat-only trash. */
+.studio-shell .studio-icon-choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 9px 0; }
+.studio-shell .studio-icon-choices > button { display: flex; min-height: 64px; flex-direction: column; align-items: center; justify-content: center; gap: 5px; padding: 9px 5px; border: 1px solid var(--studio-border); border-radius: 10px; background: var(--studio-surface-muted); color: var(--studio-text); font-size: 12px; text-align: center; }
+.studio-shell .studio-icon-choices > button:hover, .studio-shell .studio-icon-choices > button:focus-visible { border-color: var(--studio-sage); outline-offset: 2px; }
+.studio-shell .studio-trash-row { display: flex; gap: 11px; align-items: center; padding: 10px; border-bottom: 1px solid var(--studio-border); }
+.studio-shell .studio-trash-row > span:nth-child(2) { flex: 1; min-width: 0; display: grid; gap: 4px; }
+.studio-shell .studio-trash-row strong { font-size: 13px; overflow-wrap: anywhere; }
+.studio-shell .studio-trash-row small { color: var(--studio-muted); font-size: 11px; }
+.studio-shell .studio-trash-row > button { display: inline-flex; gap: 5px; align-items: center; border: 1px solid var(--studio-border); padding: 7px 9px; border-radius: 8px; font-size: 12px; }
