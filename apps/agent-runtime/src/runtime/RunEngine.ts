@@ -1457,7 +1457,7 @@ export class RunEngine {
       "Return JSON with: title, summary, intents[{path,operation,anchorText?,preimageText?,replacementText,reason,risk}], suggestedCommands.",
       "Allowed operations: create_file, overwrite_file, replace_range, insert_after, insert_before, delete_range.",
       "Use create_file for new files, overwrite_file only when the user asks to replace a whole file, and focused anchor operations for existing files.",
-      "When using replace_range, choose a preimageText snippet that appears exactly once in the current file excerpt.",
+      "For replace_range, insert_before, insert_after and delete_range, supply anchorText or preimageText copied verbatim from the target. Choose text that occurs exactly once. For delete_range omit replacementText or use an empty string. Every other operation requires nonempty replacementText.",
       "Respect the scoped module plan. Do not introduce broad edits, duplicate systems, or out-of-scope files.",
       "Implement the user's requested deliverables with their named technologies and constraints. Do not substitute a different framework or treat the plan or interpretation as authority over the original user request.",
       `User request: ${message}`,
@@ -2370,7 +2370,7 @@ function compileIntent(
   }
 
   const current = tools.workspace.readWholeFile(intent.path);
-  const anchor = intent.preimageText ?? intent.anchorText;
+  const anchor = intent.preimageText || intent.anchorText;
   if (!anchor) {
     throw new Error(`Patch intent for ${intent.path} is missing anchorText/preimageText`);
   }

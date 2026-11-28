@@ -27,6 +27,26 @@ export const runPatchSchema = {
   name: "run-patch"
 } as const;
 
+// Complete object alternatives also work with providers that compile JSON Schema to a grammar.
+function patchEntry(operations: string[], locator?: string, needsReplacement = true) {
+  const text = { type: "string" };
+  const nonempty = { type: "string", minLength: 1 };
+  return {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      path: nonempty,
+      operation: { type: "string", enum: operations },
+      anchorText: locator === "anchorText" ? nonempty : text,
+      preimageText: locator === "preimageText" ? nonempty : text,
+      replacementText: needsReplacement ? nonempty : text,
+      reason: nonempty,
+      risk: { type: "string", enum: ["low", "medium", "high"] }
+    },
+    required: ["path", "operation", "reason", "risk", ...(needsReplacement ? ["replacementText"] : []), ...(locator ? [locator] : [])]
+  };
+}
+
 export const runPatchIntentSchema = {
   name: "run-patch-intent",
   type: "object",
@@ -38,21 +58,11 @@ export const runPatchIntentSchema = {
     intents: {
       type: "array",
       items: {
-        type: "object",
-        additionalProperties: false,
-        required: ["path", "operation", "replacementText", "reason", "risk"],
-        properties: {
-          path: { type: "string" },
-          operation: {
-            type: "string",
-            enum: ["create_file", "overwrite_file", "replace_range", "insert_after", "insert_before", "delete_range"]
-          },
-          anchorText: { type: "string" },
-          preimageText: { type: "string" },
-          replacementText: { type: "string" },
-          reason: { type: "string" },
-          risk: { type: "string", enum: ["low", "medium", "high"] }
-        }
+        anyOf: [
+          patchEntry(["create_file", "overwrite_file"]),
+          ...["anchorText", "preimageText"].map(locator => patchEntry(["replace_range", "insert_after", "insert_before"], locator)),
+          ...["anchorText", "preimageText"].map(locator => patchEntry(["delete_range"], locator, false))
+        ]
       }
     },
     suggestedCommands: {

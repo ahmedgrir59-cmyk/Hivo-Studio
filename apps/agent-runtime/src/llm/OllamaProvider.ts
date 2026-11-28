@@ -33,7 +33,7 @@ export class OllamaProvider implements LlmProvider {
           maxOutputTokens: Math.max(input.maxOutputTokens ?? 0, 8_192),
           userPrompt: attempt === 0
             ? `${input.userPrompt}\n\nReturn only strict JSON. Do not wrap it in markdown.`
-            : `${input.userPrompt}\n\nYour previous response had a JSON error: ${lastError}\n\nReturn only strict valid JSON. Do not wrap it in markdown.`
+            : `${input.userPrompt}\n\nCorrect the previous response using this validation or parsing error: ${lastError}\n\nReturn only strict valid JSON. Do not wrap it in markdown.`
         });
       } catch (error) {
         lastError = String(error);
@@ -61,6 +61,9 @@ export class OllamaProvider implements LlmProvider {
           lastError = String(error);
         }
       }
+    }
+    if (lastError.startsWith("schema_validation_failed:") && (_schema as { name?: string } | null)?.name === "run-patch-intent") {
+      throw new Error(`real_provider.schema_validation_failed: ${lastError.slice("schema_validation_failed: ".length)}`);
     }
     throw new Error(`real_provider.invalid_json: Ollama returned malformed structured JSON. ${lastError}`);
   }
