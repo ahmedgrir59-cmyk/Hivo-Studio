@@ -1,3 +1,4 @@
+pub mod chat_privacy;
 use std::path::Path;
 
 pub fn is_secret_candidate(path: &Path) -> bool {

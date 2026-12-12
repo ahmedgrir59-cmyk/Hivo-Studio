@@ -1,23 +1,42 @@
-import {
+import { ArrowLeft,
   Check,
   Archive,
+  EyeOff,
+  LockKeyhole,
+  LockKeyholeOpen,
+  PinOff,
+  Shapes,
   ArrowUp,
   Bot,
   ChevronDown,
+  Square,
+  ChevronUp,
+  Share2,
+  ChevronLeft,
   ChevronRight,
+  Clock,
   Code2,
+  FileCode2,
+  Cpu,
   Copy,
   Diff,
+  FileStack,
   FileText,
   FolderOpen,
+  Folders,
   FolderTree,
   GitBranch,
+  HardDrive,
   Globe,
   Languages,
   LoaderCircle,
+  MemoryStick,
+  MessageCircle,
   MessageSquarePlus,
+  Hexagon,
   Moon,
   PanelLeft,
+  PanelLeftClose,
   Plus,
   Pin,
   Paperclip,
@@ -26,15 +45,20 @@ import {
   RotateCcw,
   Search,
   Settings,
+  SlidersHorizontal,
   ShieldCheck,
   Sun,
   TerminalSquare,
   ToggleLeft,
   ToggleRight,
   Trash2,
+  MessageSquare,
+  History,
   MoreHorizontal,
   Pencil,
   Workflow,
+  LayoutDashboard,
+  UserRound,
   X
 } from "lucide-react";
 import type {
@@ -64,7 +88,14 @@ import type {
   WorkspaceInfo
 } from "@hivo/protocol";
 import { accessProfileDefaults, defaultSafetySettings } from "@hivo/protocol";
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
+import { useLocale } from "./studio/locale";
+import { ChatPasswordDialog, useChatPrivacy } from "./studio/ChatPrivacy";
+import LatticeLoader from "./studio/StudioLatticeLoader";
+import { createPortal } from "react-dom";
+import { StudioGlideSelect } from "./studio/StudioGlideSelect";
+import { StudioSpringCheck } from "./studio/StudioSpringCheck";
+import { StudioAnimatedList } from "./studio/StudioAnimatedList";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 import {
   approveRuntimeCommandRequest,
   approveRuntimePatch,
@@ -91,6 +122,8 @@ import {
   createRuntimeRun,
   getCodeFreshnessStatus,
   getSavedRuntimeSession,
+  getSystemResourceSnapshot,
+  getGpuSnapshot,
   getGitDiff,
   getGitStatus,
   getModelProviderConfig,
@@ -106,24 +139,44 @@ import {
   upsertAgentRun,
   upsertOrchestrationRun,
   saveModelProviderConfig,
+  saveMarkdownWithDialog,
+  hasTauriRuntime,
   validateModelProvider,
   type CodeFreshnessStatus,
   type ModelProviderConfigInput
 } from "../lib/tauri";
+import type { SystemResourceSnapshot } from "../lib/tauri";
 import { claimAutoRunCommandAttempt, eligibleAutoRunCommandRequests, executeRuntimeCommandRequest } from "../lib/terminalOrchestrator";
 import { renewalDelayMs } from "../lib/session-token-renewal";
 import { buildPrimaryActivityItems, describeCurrentStep, describeNextProgressStep, type ActivityStreamItem, type ActiveRuntimeCommand } from "./activityStream";
 import { SwarmDock } from "./SwarmDock";
 import { BeeImage, SemanticIcon, WingBackdrop } from "./studio/StudioBrand";
+import HoldButton from "./studio/HoldButton";
+import { useDismiss } from "./studio/useDismiss";
+import StudioProfile from "./studio/StudioProfile";
+import StudioOverview, { OverviewSubnav } from "./studio/StudioOverview";
+import StudioFiles from "./studio/StudioFiles";
+import StudioPreferences from "./studio/StudioPreferences";
+import { applyDensity, getPrefs, playDoneChime, savePrefs, usePrefs } from "./studio/prefs-store";
+import { finishRun, recordSentFiles, startRun, useActivityData, useActivityTracker, useSentFiles, type ActivityCategory } from "./studio/activity-store";
+import StudioUsageChart, { type GpuInfo, type UsageSample } from "./studio/StudioUsageChart";
 import { StudioPhaseCard, StudioResources, SessionSignal } from "./studio/StudioActivity";
 import { StudioWorkbench } from "./studio/StudioWorkbench";
-import { getSessionPreview } from "./studio/workbench-model";
+import { SidebarModelTiles, SidebarPinned, SidebarQuickActions } from "./studio/StudioSidebarExtras";
+import { filesForTurn, getSessionPreview } from "./studio/workbench-model";
 import { StudioDialog } from "./studio/StudioDialog";
+import SwipeRow from "./studio/SwipeRow";
+import FuseButton from "./studio/FuseButton";
+import BranchedMenu from "./studio/BranchedMenu";
 import { displayTasks, nextWorkbenchVisibility, readTheme, shouldOpenWorkbench, THEME_KEY, type StudioTheme } from "./studio/studio-state";
 import { chooseSessionTitle, isUsableChatTitle } from "./studio/session-titles";
+import { topicIconKey } from "./studio/topic-icons";
+import { HexGlow } from "./studio/HexGlow";
 import { titleForActiveSession, visibleChats, sortProjectsForSidebar, restoreFromTrash, retainRecentSessions, mergeTitleBackfill } from "./studio/sidebar-management";
 import { attachableTextFile, formatAttachedTextContext } from "./studio/chat-attachments";
 import { recoverUnsentDraft } from "./studio/submission-recovery";
+import { useUiZoom, ZoomControl } from "./studio/useChatPanZoom";
+import { HivoPet } from "./studio/HivoPet";
 
 type ProviderPreset = {
   label: string;
@@ -200,7 +253,7 @@ const PROMPT_HISTORY_KEY = "hivo.promptHistory";
 const COMPOSER_SCALE_KEY = "hivo.composerScale";
 const FULL_ACCESS_WARNING_KEY = "hivo.fullAccessAcknowledged";
 const RTL_TEXT_MODE_KEY = "hivo.rtlTextMode";
-const SIDEBAR_WIDTH_KEY = "hivo.sidebarWidth";
+const SIDEBAR_WIDTH_KEY = "hivo.sidebarWidth.v2";
 const SESSION_TOKENS_KEY = "hivo.sessionTokens";
 const COLLAPSED_PROJECTS_KEY = "hivo.collapsedProjects";
 const ARCHIVED_SESSIONS_KEY = "hivo.archivedSessions";
@@ -213,13 +266,22 @@ const PINNED_PROJECTS_KEY = "hivo.pinnedProjects.v1";
 const ARCHIVED_PROJECTS_KEY = "hivo.archivedProjects.v1";
 const PROJECT_ICONS_KEY = "hivo.projectIconOverrides.v1";
 const CHAT_ICONS_KEY = "hivo.chatIconOverrides.v1";
+const CHAT_AUTO_ICONS_KEY = "hivo.chatAutoIcons.v1";
 const AVAILABLE_TOPIC_ICONS = [
   { key: "calculator", label: "Calculator" }, { key: "hospital", label: "Hospital" },
   { key: "website", label: "Website" }, { key: "database", label: "Database" },
   { key: "design", label: "Design" }, { key: "code", label: "Code" },
   { key: "debug", label: "Debugging" }, { key: "test", label: "Testing" },
   { key: "education", label: "Education" }, { key: "store", label: "Shop" },
-  { key: "security", label: "Security" }, { key: "data", label: "Analytics" }
+  { key: "security", label: "Security" }, { key: "data", label: "Analytics" },
+  { key: "asterisk", label: "Claude star" }, { key: "bloom", label: "Bloom" },
+  { key: "wave", label: "Wave" }, { key: "orbit", label: "Orbit" },
+  { key: "docs", label: "Documents" }, { key: "terminal", label: "Terminal" },
+  { key: "branch", label: "Git" }, { key: "plan", label: "Planning" },
+  { key: "server", label: "Server" }, { key: "finance", label: "Finance" },
+  { key: "media", label: "Images" }, { key: "game", label: "Games" },
+  { key: "mail", label: "Email" }, { key: "mobile", label: "Mobile" },
+  { key: "robot", label: "Automation" }, { key: "health", label: "Health" }
 ] as const;
 const PET_VISIBLE_KEY = "hivo.petVisible";
 const AUTO_RESTART_ATTEMPT_KEY = "hivo.latestCodeAutoRestartAttempt";
@@ -258,9 +320,11 @@ const DEFAULT_COMPOSER_SCALE = 1;
 const MIN_COMPOSER_SCALE = 0.55;
 const MAX_COMPOSER_SCALE = 1.35;
 const COMPOSER_SCALE_STEP = 0.1;
-const DEFAULT_SIDEBAR_WIDTH = 272;
-const MIN_SIDEBAR_WIDTH = 248;
+const DEFAULT_SIDEBAR_WIDTH = 320;
+const MIN_SIDEBAR_WIDTH = 236;
 const MAX_SIDEBAR_WIDTH = 520;
+/* Base proportion: sidebar + rail is about 21% of the window (267px at 1280), kept between 240 and 360px until she drags it. */
+const defaultSidebarWidthFor = (windowWidth: number) => Math.min(360, Math.max(240, Math.round(windowWidth * 0.209)));
 const COLLAPSED_SIDEBAR_WIDTH = 76;
 const CODE_FRESHNESS_POLL_MS = 2_000;
 const AUTO_RESTART_DEBOUNCE_MS = 1_500;
@@ -362,9 +426,52 @@ function cleanPreSessionErrorMessage(msg: string): string {
   return msg.replace(/^(?:Error|RuntimeHttpError):\s*/i, "");
 }
 
+function SidebarMenu({ children }: { children: ReactNode }) {
+  const anchorRef = useRef<HTMLSpanElement>(null);
+  const [place, setPlace] = useState<CSSProperties | null>(null);
+  const [host, setHost] = useState<Element | null>(null);
+  useLayoutEffect(() => {
+    const holder = anchorRef.current?.parentElement;
+    if (!holder) return;
+    const rect = holder.getBoundingClientRect();
+    const width = 195;
+    const rtl = getComputedStyle(holder).direction === "rtl";
+    let left = rtl ? rect.left : rect.right - width;
+    left = Math.max(8, Math.min(left, window.innerWidth - width - 8));
+    const below = window.innerHeight - rect.bottom - 12;
+    const above = rect.top - 12;
+    const style: CSSProperties = { position: "fixed", right: "auto", left, width, zIndex: 400, overflowY: "auto" };
+    if (below >= 250 || below >= above) { style.top = rect.bottom + 4; style.bottom = "auto"; style.maxHeight = Math.max(140, below); }
+    else { style.bottom = window.innerHeight - rect.top + 4; style.top = "auto"; style.maxHeight = Math.max(140, above); }
+    setPlace(style);
+    setHost(holder.closest(".studio-shell") ?? document.body);
+  }, []);
+  return <>
+    <span ref={anchorRef} aria-hidden="true" style={{ display: "none" }} />
+    {place && host ? createPortal(<div className="sidebar-overflow-menu" data-sidebar-overflow role="menu" style={place} onClick={(event) => event.stopPropagation()} onMouseDown={(event) => event.stopPropagation()}>{children}</div>, host) : null}
+  </>;
+}
+
+function formatCheckedAt(value: string, language: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  try { return date.toLocaleString(language === "ar" ? "ar-EG" : "en-GB", { dateStyle: "medium", timeStyle: "short" }); } catch { return date.toLocaleString(); }
+}
+
+function formatProjectHours(d: ReturnType<typeof useActivityData>, ...names: Array<string | undefined>): string {
+  const keys = new Set(names.filter(Boolean) as string[]);
+  let ms = 0;
+  for (const b of Object.values(d.hours)) for (const [n, v] of Object.entries(b.p)) if (keys.has(n)) ms += v;
+  if (ms <= 0) return "0";
+  const h = ms / 3600000;
+  return h < 10 ? h.toFixed(1) : String(Math.round(h));
+}
+
 export function App() {
+  const { language, setLanguage, t } = useLocale();
   const workspaceInputRef = useRef<HTMLInputElement | null>(null);
   const promptTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const runAbortRef = useRef<AbortController | null>(null);
   const attachmentInputRef = useRef<HTMLInputElement | null>(null);
   const queueIdRef = useRef(0);
   const runtimeEventUnsubscribeRef = useRef<(() => void) | null>(null);
@@ -390,6 +497,18 @@ export function App() {
   const [modelMenuBusy, setModelMenuBusy] = useState(false);
   const [modelMenuError, setModelMenuError] = useState("");
   const [runtimeSession, setRuntimeSession] = useState<AgentRuntimeSession | null>(null);
+  const privacy = useChatPrivacy();
+  const [lockDialog, setLockDialog] = useState<{ setup: boolean; action: "open" | "protect" | "remove" | "current"; id?: string; path?: string } | null>(null);
+  const isProtected = (id: string) => privacy.status.protectedIds.includes(id);
+  const isChatLocked = (id: string) => isProtected(id) && !privacy.status.unlocked;
+  const displayChatTitle = (entry: {id: string; title: string}) => isChatLocked(entry.id) ? t("Protected chat") : entry.title;
+  const currentChatLocked = Boolean(runtimeSession && isChatLocked(runtimeSession.id));
+  const hidePromptHistory = privacy.status.configured && !privacy.status.unlocked;
+
+
+  // A new chat opened from "+" before any message is sent. The runtime session is created on the first message,
+  // so until then this holds the draft (and its project) so the sidebar can show it and "+" never stacks blanks.
+  const [draftChat, setDraftChat] = useState<{ projectPath: string } | null>(null);
   const [runtimeSessionToken, setRuntimeSessionToken] = useState("");
   const [restartingApp, setRestartingApp] = useState(false);
   const [codeFreshness, setCodeFreshness] = useState<CodeFreshnessStatus | null>(null);
@@ -406,7 +525,12 @@ export function App() {
   const [agentBusy, setAgentBusy] = useState(false);
   const [queuedPrompts, setQueuedPrompts] = useState<QueuedPrompt[]>([]);
   const [activityOpen, setActivityOpen] = useState(false);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => { try { return localStorage.getItem("hivo.sidebarCollapsed") === "1"; } catch { return false; } });
+  useEffect(() => { try { localStorage.setItem("hivo.sidebarCollapsed", sidebarCollapsed ? "1" : "0"); } catch { /* ignore */ } }, [sidebarCollapsed]);
+  // The thin icon rail is hidden by default; the three-dot button in the sidebar header shows it (remembered).
+  const [railOpen, setRailOpen] = useState(() => { try { return localStorage.getItem("hivo.railOpen") === "1"; } catch { return false; } });
+  useEffect(() => { try { localStorage.setItem("hivo.railOpen", railOpen ? "1" : "0"); } catch { /* ignore */ } }, [railOpen]);
+  // The icon rail next to the sidebar can be shown or hidden; the choice is remembered (default: shown).
   const [bottomView, setBottomView] = useState<BottomView>("none");
   const [recentWorkspaces, setRecentWorkspaces] = useState<RecentWorkspaceEntry[]>([]);
   const [recentSessions, setRecentSessions] = useState<RecentSessionEntry[]>([]);
@@ -414,9 +538,26 @@ export function App() {
   const [promptHistoryIndex, setPromptHistoryIndex] = useState<number | null>(null);
   const [promptDraftBeforeHistory, setPromptDraftBeforeHistory] = useState("");
   const [composerScale, setComposerScale] = useState(DEFAULT_COMPOSER_SCALE);
-  const [sidebarWidth, setSidebarWidth] = useState(DEFAULT_SIDEBAR_WIDTH);
+  const [sidebarWidth, setSidebarWidth] = useState(() => defaultSidebarWidthFor(typeof window === "undefined" ? 1280 : window.innerWidth));
   const [sessionTokens, setSessionTokens] = useState<Record<string, StoredSessionToken>>({});
   const [collapsedProjectPaths, setCollapsedProjectPaths] = useState<string[]>([]);
+  const [trashConfirm, setTrashConfirm] = useState<RecentSessionEntry | null>(null);
+  const [swipeResetIds, setSwipeResetIds] = useState<Record<string, number>>({});
+  const [filesOpen, setFilesOpen] = useState(false);
+  const [projectPage, setProjectPage] = useState<string | null>(null);
+  const [usageOpen, setUsageOpen] = useState(false);
+  const [overviewOpen, setOverviewOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const sentFiles = useSentFiles();
+  const [usageHistory, setUsageHistory] = useState<UsageSample[]>([]);
+  const [gpuInfo, setGpuInfo] = useState<GpuInfo>(null);
+  const gpuUsageRef = useRef<number | null>(null);
+  const fpsRef = useRef<number | null>(null);
+  const [projectFileCount, setProjectFileCount] = useState<number | null>(null);
+  const activityData = useActivityData();
+  const [producedFiles, setProducedFiles] = useState<{ sessionId: string; chat: string; files: PatchChangeStats[] }[] | null>(null);
+  const [resourceSnapshot, setResourceSnapshot] = useState<SystemResourceSnapshot | null>(null);
+  const lastTrashRef = useRef<RecentSessionEntry | null>(null);
   const [archivedSessionIds, setArchivedSessionIds] = useState<string[]>([]);
   const [pinnedSessionIds, setPinnedSessionIds] = useState<string[]>([]);
   const [projectAliases, setProjectAliases] = useState<Record<string, string>>({});
@@ -426,6 +567,14 @@ export function App() {
   const [archivedProjectPaths, setArchivedProjectPaths] = useState<string[]>([]);
   const [projectIconOverrides, setProjectIconOverrides] = useState<Record<string,string>>({});
   const [chatIconOverrides, setChatIconOverrides] = useState<Record<string,string>>({});
+  const [chatAutoIcons, setChatAutoIcons] = useState<Record<string,string>>(() => readStoredJson<Record<string,string>>(CHAT_AUTO_ICONS_KEY, {}));
+  /** Icon shown in the sidebar: the manual pick wins, then the topic picked when the chat ran, then a topic guess from the title. */
+  const chatIconName = (entry: { id: string; title: string }): string | null => {
+    if (isChatLocked(entry.id)) return null;
+    const manual = chatIconOverrides[entry.id]; if (manual) return manual;
+    const auto = chatAutoIcons[entry.id]; if (auto) return auto;
+    const guess = topicIconKey(entry.title, "chat"); return guess === "chat" ? null : guess;
+  };
   const [iconTarget, setIconTarget] = useState<{ kind: "chat" | "project"; id: string; label: string } | null>(null);
   const [openSidebarMenu, setOpenSidebarMenu] = useState<string | null>(null);
   const [renameTarget, setRenameTarget] = useState<{ kind: "chat" | "project"; id: string; label: string } | null>(null);
@@ -452,8 +601,19 @@ export function App() {
   const [studioNotice, setStudioNotice] = useState<"skills" | "trash" | null>(null);
   const [workbenchVisible, setWorkbenchVisible] = useState(false);
   const [workbenchExpanded, setWorkbenchExpanded] = useState(false);
-  const [workbenchOpenRequest, setWorkbenchOpenRequest] = useState<{ view: "code" | "preview" | "test"; sequence: number; sessionId: string }>();
+  const [workbenchOpenRequest, setWorkbenchOpenRequest] = useState<{ view: "code" | "preview" | "test"; sequence: number; sessionId: string; path?: string }>();
   const [chatShare, setChatShare] = useState(37);
+  useEffect(() => {
+    if (privacy.status.unlocked || !privacy.status.protectedIds.length) return;
+    const ids = privacy.status.protectedIds;
+    setRenameTarget(target => target?.kind === "chat" && ids.includes(target.id) ? null : target);
+    setIconTarget(target => target?.kind === "chat" && ids.includes(target.id) ? null : target);
+    setTrashConfirm(target => target && ids.includes(target.id) ? null : target);
+    setPromptHistoryIndex(null);
+    setPromptDraftBeforeHistory("");
+    if (runtimeSession && ids.includes(runtimeSession.id)) { setPrompt(""); setAttachedFiles([]); }
+  }, [privacy.status.unlocked, privacy.status.protectedIds.join("|"), runtimeSession?.id]);
+
   const workbenchHandledSessionRef = useRef("");
   const studioSessionIdRef = useRef("");
   const studioLayoutRef = useRef<HTMLDivElement | null>(null);
@@ -471,6 +631,17 @@ export function App() {
   const titleMigrationStartedRef = useRef(false);
   const accessMenuShellRef = useRef<HTMLDivElement | null>(null);
 
+  const storedPrefs = usePrefs();
+  const darkTone = storedPrefs.themePref === "bee" ? "bee" : "classic"; // "bee" = warm brown/gold dark; only applies when the theme is dark
+  useEffect(() => {
+    applyDensity(storedPrefs.density);
+    if (storedPrefs.themePref !== "system") { setStudioTheme(storedPrefs.themePref === "bee" ? "dark" : storedPrefs.themePref); return; }
+    const query = window.matchMedia("(prefers-color-scheme: dark)");
+    const apply = () => setStudioTheme(query.matches ? "dark" : "light");
+    apply();
+    query.addEventListener("change", apply);
+    return () => query.removeEventListener("change", apply);
+  }, [storedPrefs.themePref, storedPrefs.density]);
   useEffect(() => {
     try { localStorage.setItem(THEME_KEY, studioTheme); } catch { /* in-memory theme still works */ }
     document.documentElement.style.colorScheme = studioTheme;
@@ -515,10 +686,10 @@ export function App() {
     setWorkbenchVisible(true);
   }
 
-  function showWorkbenchView(view: "code" | "preview" | "test") {
+  function showWorkbenchView(view: "code" | "preview" | "test", path?: string) {
     if (!runtimeSession) return;
     showStudioWorkbench();
-    setWorkbenchOpenRequest((current) => ({ view, sequence: (current?.sequence ?? 0) + 1, sessionId: runtimeSession.id }));
+    setWorkbenchOpenRequest((current) => ({ view, sequence: (current?.sequence ?? 0) + 1, sessionId: runtimeSession.id, path }));
   }
 
   function handleWorkbenchResize(event: React.PointerEvent<HTMLButtonElement>) {
@@ -550,7 +721,7 @@ export function App() {
       const storedSessions = readStoredJson<RecentSessionEntry[]>(RECENT_SESSIONS_KEY, []);
       const storedPromptHistory = readStoredJson<string[]>(PROMPT_HISTORY_KEY, []);
       const storedComposerScale = localStorage.getItem(COMPOSER_SCALE_KEY) === null ? DEFAULT_COMPOSER_SCALE : Number(localStorage.getItem(COMPOSER_SCALE_KEY));
-      const storedSidebarWidth = localStorage.getItem(SIDEBAR_WIDTH_KEY) === null ? DEFAULT_SIDEBAR_WIDTH : Number(localStorage.getItem(SIDEBAR_WIDTH_KEY));
+      const storedSidebarWidth = localStorage.getItem(SIDEBAR_WIDTH_KEY) === null ? defaultSidebarWidthFor(window.innerWidth) : Number(localStorage.getItem(SIDEBAR_WIDTH_KEY));
       const storedSessionTokens = pruneExpiredSessionTokens(readStoredJson<Record<string, StoredSessionToken>>(SESSION_TOKENS_KEY, {}));
       const storedCollapsedProjects = readStoredJson<string[]>(COLLAPSED_PROJECTS_KEY, []);
       const storedArchivedSessions = readStoredJson<string[]>(ARCHIVED_SESSIONS_KEY, []);
@@ -697,26 +868,7 @@ export function App() {
     localStorage.setItem(PET_VISIBLE_KEY, hivoPetVisible ? "true" : "false");
   }, [hivoPetVisible]);
 
-  useEffect(() => {
-    if (!accessMenuOpen) return;
-
-    function handlePointerDown(event: PointerEvent) {
-      const target = event.target;
-      if (target instanceof Node && accessMenuShellRef.current?.contains(target)) return;
-      setAccessMenuOpen(false);
-    }
-
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") setAccessMenuOpen(false);
-    }
-
-    document.addEventListener("pointerdown", handlePointerDown);
-    document.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.removeEventListener("pointerdown", handlePointerDown);
-      document.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [accessMenuOpen]);
+  useDismiss(accessMenuOpen, "[data-access-menu]", () => setAccessMenuOpen(false));
 
   useEffect(() => {
     localStorage.setItem(SIDEBAR_WIDTH_KEY, String(clampSidebarWidth(sidebarWidth)));
@@ -989,6 +1141,22 @@ export function App() {
     localStorage.setItem(LAST_WORKSPACE_KEY, workspace.path);
   }, [workspace, runtimeSession?.id, runtimeSession?.workspacePath]);
 
+  // When a chat runs, pick its icon from what was sent (unless the user chose one by hand).
+  useEffect(() => {
+    if (!runtimeSession) return;
+    const id = runtimeSession.id;
+    if (chatIconOverrides[id] || chatAutoIcons[id]) return;
+    const firstUser = runtimeSession.messages.find((message) => message.role === "user" && message.content.trim());
+    if (!firstUser) return;
+    const key = topicIconKey(firstUser.content.slice(0, 600), "chat");
+    if (key === "chat") return;
+    setChatAutoIcons((current) => {
+      const next = { ...current, [id]: key };
+      try { localStorage.setItem(CHAT_AUTO_ICONS_KEY, JSON.stringify(next)); } catch { /* ignore */ }
+      return next;
+    });
+  }, [runtimeSession?.id, runtimeSession?.messages.length, chatIconOverrides, chatAutoIcons]);
+
   useEffect(() => {
     if (!runtimeSession || !workspace) return;
     if (normalizeWorkspacePath(runtimeSession.workspacePath) !== normalizeWorkspacePath(workspace.path)) return;
@@ -1011,7 +1179,7 @@ export function App() {
   const agentPanel = runtimeSession ? buildAgentSidePanel(runtimeSession) : { agents: [], backgroundJobs: [] };
   const hasAgentSidePanel = agentPanel.agents.length > 0;
   const showRightPanel = activityOpen;
-  const effectiveSidebarWidth = sidebarCollapsed ? COLLAPSED_SIDEBAR_WIDTH : clampSidebarWidth(sidebarWidth);
+  const effectiveSidebarWidth = sidebarCollapsed ? COLLAPSED_SIDEBAR_WIDTH : clampSidebarWidth(sidebarWidth) + (railOpen ? 48 : 0);
   const shellLayoutStyle: CSSProperties = {
     gridTemplateColumns: `${effectiveSidebarWidth}px ${sidebarCollapsed ? "0px" : "10px"} minmax(0, 1fr) 0px`
   };
@@ -1040,10 +1208,44 @@ export function App() {
     !hiddenProjectPaths.includes(normalizeWorkspacePath(project.path)) &&
     !archivedProjectPaths.includes(normalizeWorkspacePath(project.path))
   ), pinnedProjectPaths);
+  const activeSidebarProjectPath = sidebarProjects.some((project) => project.isActive)
+    ? normalizeWorkspacePath(sidebarProjects.find((project) => project.isActive)!.path)
+    : "";
+  const homeRecents = [...visibleRecentSessions].sort((a, b) => (b.lastViewedAt ?? b.updatedAt).localeCompare(a.lastViewedAt ?? a.updatedAt)).slice(0, 2);
+  const sidebarFlatChats = [...visibleRecentSessions]
+    .filter((entry) => !studioSearch.trim() || displayChatTitle(entry).toLowerCase().includes(studioSearch.trim().toLowerCase()))
+    .sort((a, b) => {
+      const pinDelta = Number(pinnedSessionIdSet.has(b.id)) - Number(pinnedSessionIdSet.has(a.id));
+      return pinDelta || (b.lastViewedAt ?? b.updatedAt).localeCompare(a.lastViewedAt ?? a.updatedAt);
+    });
   const allProjectsCollapsed =
     sidebarProjects.length > 0 &&
     sidebarProjects.every((project) => collapsedProjectPaths.includes(normalizeWorkspacePath(project.path)));
 
+  const [sidebarSectionFolds, setSidebarSectionFolds] = useState<Record<string, boolean>>(() => {
+    try { return JSON.parse(window.localStorage.getItem("hivo.sidebarSectionFolds") ?? "{}") as Record<string, boolean>; } catch { return {}; }
+  });
+  const toggleSidebarSectionFold = (key: string) => setSidebarSectionFolds((current) => {
+    const next = { ...current, [key]: !current[key] };
+    try { window.localStorage.setItem("hivo.sidebarSectionFolds", JSON.stringify(next)); } catch { /* ignore */ }
+    return next;
+  });
+  const [snavMoreOpen, setSnavMoreOpen] = useState(() => { try { return localStorage.getItem("hivo.snavMore") === "1"; } catch { return false; } });
+  const toggleSnavMore = () => setSnavMoreOpen((current) => { const next = !current; try { localStorage.setItem("hivo.snavMore", next ? "1" : "0"); } catch { /* ignore */ } return next; });
+  const showProjectsList = () => {
+    closeOverlayScreens(); setSidebarCollapsed(false); setSidebarFold("projects", false);
+    window.setTimeout(() => {
+      const target = document.querySelector<HTMLElement>(".studio-shell .bm-projects, .studio-shell .studio-projects-empty");
+      if (!target) return;
+      target.scrollIntoView({ block: "start", behavior: "smooth" });
+      target.classList.remove("is-flash"); void target.offsetWidth; target.classList.add("is-flash");
+    }, 60);
+  };
+  const setSidebarFold = (key: string, folded: boolean) => setSidebarSectionFolds((current) => {
+    const next = { ...current, [key]: folded };
+    try { window.localStorage.setItem("hivo.sidebarSectionFolds", JSON.stringify(next)); } catch { /* ignore */ }
+    return next;
+  });
   const sessionSummary = runtimeSession
     ? humanSessionStatus(runtimeSession, agentBusy, liveConnectionState)
     : workspace
@@ -1053,7 +1255,7 @@ export function App() {
   const railCurrentStep = runtimeSession ? describeCurrentStep(runtimeSession, liveConnectionState, activeRuntimeCommand) : null;
   const showProgressRail = Boolean(runtimeSession && (railCurrentStep || railActivityItems.length));
   const hasPromptDraft = prompt.trim().length > 0;
-  const sendButtonDisabled = !workspace || !hasPromptDraft;
+  const sendButtonDisabled = agentBusy && !hasPromptDraft ? false : (!workspace || !hasPromptDraft);
   const preSessionErrorMessage =
     !runtimeSession && isPreSessionErrorMessage(message) ? cleanPreSessionErrorMessage(message) : null;
   const fileExplorerTree = buildFileExplorerTree(files, fileExplorerFilter);
@@ -1112,12 +1314,9 @@ export function App() {
     if (!recentSessionId) return;
     try {
       await restoreRecentSessionById(recentSessionId, nextWorkspace.path);
-    } catch {
-      setRecentSessions((current) => {
-        const next = current.filter((entry) => entry.id !== recentSessionId);
-        persistRecentSessions(next);
-        return next;
-      });
+    } catch (error) {
+      // A locked or temporarily unavailable chat is not a deleted chat.
+      setMessage(String(error));
     }
   }
 
@@ -1328,6 +1527,7 @@ export function App() {
   }
 
   async function handleRestoreRecentSession(entry: RecentSessionEntry) {
+    closeOverlayScreens();
     try {
       await restoreRecentSessionById(entry.id, entry.workspacePath);
       expandProjectPath(entry.workspacePath);
@@ -1375,22 +1575,282 @@ export function App() {
     setOpenSidebarMenu(null);
   }
 
+  const archiveUndoTimers = useRef<Record<string, number>>({});
+
+  /* Back navigation: every inner screen registers here; Back returns to the
+     previous screen instead of the root chat. */
+  const screenStackRef = useRef<string[]>([]);
+  const [screenTick, setScreenTick] = useState(0);
+  const lastExplorerRef = useRef<FileExplorerProject | null>(null);
+  const lastIconRef = useRef<typeof iconTarget>(null);
+  const lastRenameRef = useRef<typeof renameTarget>(null);
+  const pushScreen = (id: string) => {
+    const s = screenStackRef.current;
+    if (s[s.length - 1] === id) return;
+    screenStackRef.current = [...s.filter((x) => x !== id), id];
+    setScreenTick((n) => n + 1);
+  };
+  const dropScreen = (id: string) => {
+    if (!screenStackRef.current.includes(id)) return;
+    screenStackRef.current = screenStackRef.current.filter((x) => x !== id);
+    setScreenTick((n) => n + 1);
+  };
+  useEffect(() => { if (historyOpen) pushScreen("history"); else dropScreen("history"); }, [historyOpen]);
+  useEffect(() => { if (settingsOpen) pushScreen("settings"); else dropScreen("settings"); }, [settingsOpen]);
+  useEffect(() => { if (studioNotice) pushScreen(`notice:${studioNotice}`); else { dropScreen("notice:trash"); dropScreen("notice:skills"); } }, [studioNotice]);
+  useEffect(() => { if (fileExplorerProject) { lastExplorerRef.current = fileExplorerProject; pushScreen("explorer"); } else dropScreen("explorer"); }, [fileExplorerProject]);
+  useEffect(() => { if (activityOpen) pushScreen("activity"); else dropScreen("activity"); }, [activityOpen]);
+  useEffect(() => { if (iconTarget) { lastIconRef.current = iconTarget; pushScreen("icon"); } else dropScreen("icon"); }, [iconTarget]);
+  useEffect(() => { if (renameTarget) { lastRenameRef.current = renameTarget; pushScreen("rename"); } else dropScreen("rename"); }, [renameTarget]);
+  useEffect(() => { if (trashConfirm) { lastTrashRef.current = trashConfirm; pushScreen("trash"); } else dropScreen("trash"); }, [trashConfirm]);
+  useEffect(() => { if (filesOpen) pushScreen("files"); else dropScreen("files"); }, [filesOpen]);
+  useEffect(() => { if (usageOpen) pushScreen("usage"); else dropScreen("usage"); }, [usageOpen]);
+  useEffect(() => { if (overviewOpen) pushScreen("overview"); else dropScreen("overview"); }, [overviewOpen]);
+  useEffect(() => { if (profileOpen) pushScreen("profile"); else dropScreen("profile"); }, [profileOpen]);
+  const trackedCategory: ActivityCategory = agentBusy ? "building" : bottomView === "diff" ? "reviewing" : filesOpen ? "files" : "chatting";
+  useActivityTracker(trackedCategory, workspace?.name ?? "");
+  useEffect(() => { setProjectPage(null); }, [runtimeSession?.id]);
+  useEffect(() => {
+    let alive = true;
+    const poll = async () => {
+      try {
+        const snapshot = await getSystemResourceSnapshot();
+        if (alive && snapshot) {
+          setResourceSnapshot(snapshot);
+          const ram = snapshot.memoryTotal > 0 ? (snapshot.memoryUsed / snapshot.memoryTotal) * 100 : 0;
+          const disk = snapshot.diskTotal > 0 ? (snapshot.diskUsed / snapshot.diskTotal) * 100 : null;
+          setUsageHistory((current) => [...current, { at: Date.now(), cpu: snapshot.cpuUsage, ram, gpu: gpuUsageRef.current, disk, fps: fpsRef.current }].slice(-72));
+        }
+      } catch { /* system snapshot unavailable outside the desktop backend */ }
+    };
+    void poll();
+    const timer = window.setInterval(() => { void poll(); }, 2500);
+    return () => { alive = false; window.clearInterval(timer); };
+  }, []);
+  // GPU readings come from a separate, slower backend call (it starts a short-lived process), never overlapping.
+  useEffect(() => {
+    let alive = true;
+    let inFlight = false;
+    const poll = async () => {
+      if (inFlight || document.visibilityState !== "visible") return;
+      inFlight = true;
+      try {
+        const reading = await getGpuSnapshot();
+        if (!alive || !reading) return;
+        gpuUsageRef.current = typeof reading.usage === "number" ? reading.usage : null;
+        setGpuInfo(reading);
+      } catch { /* GPU sensor unavailable here: nothing is shown as a reading */ } finally { inFlight = false; }
+    };
+    void poll();
+    const timer = window.setInterval(() => { void poll(); }, 5000);
+    return () => { alive = false; window.clearInterval(timer); };
+  }, []);
+  // Real UI frame rate of this window, counted from requestAnimationFrame callbacks over one second.
+  useEffect(() => {
+    let frames = 0;
+    let start = performance.now();
+    let raf = 0;
+    const loop = (now: number) => {
+      frames += 1;
+      if (now - start >= 1000) { fpsRef.current = (frames * 1000) / (now - start); frames = 0; start = now; }
+      raf = window.requestAnimationFrame(loop);
+    };
+    raf = window.requestAnimationFrame(loop);
+    return () => window.cancelAnimationFrame(raf);
+  }, []);
+  useEffect(() => {
+    if (!projectPage) { setProjectFileCount(null); return; }
+    const pj = sidebarProjects.find((project) => normalizeWorkspacePath(project.path) === projectPage);
+    if (!pj) return;
+    let alive = true;
+    setProjectFileCount(null);
+    (async () => {
+      const paths = new Set<string>();
+      let readable = false;
+      for (const entry of pj.sessions.slice(0, 40)) {
+        try {
+          if (isChatLocked(entry.id)) continue;
+          const session = await getSavedRuntimeSession(entry.id);
+          if (!session) continue;
+          readable = true;
+          for (const f of getSessionPatchStats(session)) paths.add(f.path);
+        } catch { /* record not readable outside the desktop backend */ }
+      }
+      if (alive) setProjectFileCount(readable || pj.sessions.length === 0 ? paths.size : null);
+    })();
+    return () => { alive = false; };
+  }, [projectPage, privacy.status.unlocked, privacy.status.protectedIds.join("|")]);
+  useEffect(() => {
+    if (!filesOpen) return;
+    let alive = true;
+    setProducedFiles(null);
+    (async () => {
+      const groups: { sessionId: string; chat: string; files: PatchChangeStats[] }[] = [];
+      for (const entry of visibleRecentSessions.slice(0, 20)) {
+        try {
+          if (isChatLocked(entry.id)) continue;
+          const session = await getSavedRuntimeSession(entry.id);
+          if (!session) continue;
+          const stats = getSessionPatchStats(session);
+          if (stats.length) groups.push({ sessionId: entry.id, chat: entry.title, files: stats });
+        } catch { /* session record not readable outside the desktop backend */ }
+      }
+      if (alive) setProducedFiles(groups);
+    })();
+    return () => { alive = false; };
+  }, [filesOpen, privacy.status.unlocked, privacy.status.protectedIds.join("|")]);
+  const closeScreenById = (id: string) => {
+    if (id === "history") setHistoryOpen(false);
+    else if (id === "settings") setSettingsOpen(false);
+    else if (id === "explorer") setFileExplorerProject(null);
+    else if (id === "activity") setActivityOpen(false);
+    else if (id === "icon") setIconTarget(null);
+    else if (id === "rename") setRenameTarget(null);
+    else if (id === "trash") setTrashConfirm(null);
+    else if (id === "files") setFilesOpen(false);
+    else if (id === "usage") setUsageOpen(false);
+    else if (id === "overview") setOverviewOpen(false);
+    else if (id === "profile") setProfileOpen(false);
+    else if (id.startsWith("notice:")) setStudioNotice(null);
+  };
+  const reopenScreenById = (id: string) => {
+    if (id === "history") setHistoryOpen(true);
+    else if (id === "settings") setSettingsOpen(true);
+    else if (id === "explorer") { if (lastExplorerRef.current) void handleOpenProjectExplorer(lastExplorerRef.current); }
+    else if (id === "activity") setActivityOpen(true);
+    else if (id === "icon") { if (lastIconRef.current) setIconTarget(lastIconRef.current); }
+    else if (id === "rename") { if (lastRenameRef.current) setRenameTarget(lastRenameRef.current); }
+    else if (id === "trash") { if (lastTrashRef.current) setTrashConfirm(lastTrashRef.current); }
+    else if (id === "files") setFilesOpen(true);
+    else if (id === "usage") setUsageOpen(true);
+    else if (id === "overview") setOverviewOpen(true);
+    else if (id === "profile") setProfileOpen(true);
+    else if (id.startsWith("notice:")) setStudioNotice(id.slice(7) as typeof studioNotice);
+  };
+  function goBack() {
+    const s = screenStackRef.current;
+    if (!s.length) return;
+    const current = s[s.length - 1];
+    const rest = s.slice(0, -1);
+    screenStackRef.current = rest;
+    setScreenTick((n) => n + 1);
+    closeScreenById(current);
+    const prev = rest[rest.length - 1];
+    if (prev) reopenScreenById(prev);
+  }
+  const canGoBack = screenStackRef.current.length >= 1;
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.altKey && event.key === "ArrowLeft") {
+        const target = event.target as HTMLElement | null;
+        if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
+        event.preventDefault();
+        goBack();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  function bumpSwipeReset(id: string) {
+    setSwipeResetIds((current) => ({ ...current, [id]: (current[id] ?? 0) + 1 }));
+  }
+
+  function requestMoveChatToTrash(entry: RecentSessionEntry) {
+    if (runtimeSession?.id === entry.id && agentBusy) {
+      setMessage("A running chat cannot be removed from the sidebar. Wait for it to finish first.");
+      return;
+    }
+    setOpenSidebarMenu(null);
+    setTrashConfirm(entry);
+  }
+
+  function closeTrashConfirm() {
+    const entry = trashConfirm;
+    setTrashConfirm(null);
+    if (entry) bumpSwipeReset(entry.id);
+  }
+
   function moveChatToTrash(entry: RecentSessionEntry) {
     if (runtimeSession?.id === entry.id && agentBusy) {
       setMessage("A running chat cannot be removed from the sidebar. Wait for it to finish first.");
       return;
     }
-    if (!window.confirm("Move this chat to Hivo Trash? You can restore it later. Project files and runtime records will NOT be deleted.")) return;
     setDeletedSessionIds((current) => current.includes(entry.id) ? current : [entry.id, ...current]);
     if (runtimeSession?.id === entry.id) resetForNewChat("Chat moved to Trash. Your project files remain unchanged.");
     setOpenSidebarMenu(null);
+    setTrashConfirm(null);
     setMessage(`Moved to Trash: ${entry.title}`);
   }
+
+  async function changeChatProtection(entry: RecentSessionEntry, action: "protect" | "remove") {
+    setOpenSidebarMenu(null);
+    if (entry.id === runtimeSession?.id && agentBusy) { setMessage(t("Wait for the chat task to finish before protecting it.")); return; }
+    try {
+      const lock = await privacy.refresh();
+      if (!lock.configured && action === "protect") {
+        setLockDialog({ setup: true, action, id: entry.id }); return;
+      }
+      if (!lock.unlocked) { setLockDialog({ setup: false, action, id: entry.id }); return; }
+      await privacy.act(action, entry.id);
+      setMessage(t(action === "protect" ? "Chat protection enabled." : "Chat protection removed."));
+    } catch (error) { setMessage(String(error)); }
+  }
+  async function relockProtectedChats() {
+    setOpenSidebarMenu(null);
+    if (agentBusy && runtimeSession && isProtected(runtimeSession.id)) { setMessage(t("Wait for the chat task to finish before protecting it.")); return; }
+    try { await privacy.act("relock"); setMessage(t("Protected chats are locked.")); }
+    catch (error) { setMessage(String(error)); }
+  }
+  async function submitChatPassword(password: string) {
+    const dialog = lockDialog;
+    if (!dialog) return;
+    if (dialog.setup) await privacy.act("protect", dialog.id, password);
+    else {
+      await privacy.act("unlock", undefined, password);
+      if (dialog.action === "protect" || dialog.action === "remove") await privacy.act(dialog.action, dialog.id);
+    }
+    setLockDialog(null);
+    if (dialog.action === "open" && dialog.id && dialog.path) {
+      const entry = recentSessions.find(item => item.id === dialog.id);
+      if (entry && archivedSessionIds.includes(entry.id)) await handleRestoreArchivedSession(entry);
+      else if (entry) await handleRestoreRecentSession(entry);
+      else await restoreRecentSessionById(dialog.id, dialog.path);
+    } else if (dialog.action === "current" && runtimeSession && runtimeSessionToken) {
+      // Restore live events after shared grant was revoked; keep the existing bearer token.
+      subscribeToRuntimeSession(runtimeSession.id, runtimeSessionToken);
+      void reconcileRuntimeSession(runtimeSession.id, runtimeSessionToken, "chat_unlocked");
+    }
+  }
+
+  const renderChatMenu = (entry: RecentSessionEntry, scope = "chats") => {
+    const isPinnedSession = pinnedSessionIdSet.has(entry.id);
+    return (
+      <div className="sidebar-overflow-holder" data-sidebar-overflow>
+        <button type="button" className="project-session-menu-button" aria-label={`${t("Chat options")}: ${displayChatTitle(entry)}`} aria-expanded={openSidebarMenu === `chat:${scope}:${entry.id}`} onClick={() => setOpenSidebarMenu(openSidebarMenu === `chat:${scope}:${entry.id}` ? null : `chat:${scope}:${entry.id}`)}><MoreHorizontal size={17}/></button>
+        {openSidebarMenu === `chat:${scope}:${entry.id}` ? <SidebarMenu>
+          <button type="button" role="menuitem" onClick={() => void changeChatProtection(entry, isProtected(entry.id) ? "remove" : "protect")} disabled={!privacy.online}>{isProtected(entry.id) ? <LockKeyholeOpen size={14}/> : <LockKeyhole size={14}/>} {t(isProtected(entry.id) ? "Remove chat protection" : "Lock chat")}</button>
+          {privacy.status.configured && privacy.status.unlocked ? <button type="button" role="menuitem" onClick={() => void relockProtectedChats()}><LockKeyhole size={14}/>{t("Lock protected chats now")}</button> : null}
+          {isChatLocked(entry.id) ? <button type="button" role="menuitem" onClick={() => { setOpenSidebarMenu(null); void handleRestoreRecentSession(entry); }}><LockKeyholeOpen size={14}/>{t("Unlock protected chats")}</button> : <>
+          <button type="button" role="menuitem" onClick={() => openRename("chat", entry.id, entry.title)}><Pencil size={14}/>{t("Rename chat")}</button>
+          <button type="button" role="menuitem" onClick={() => { setIconTarget({kind:"chat", id:entry.id, label:entry.title}); setOpenSidebarMenu(null); }}><Shapes size={14}/>{t("Choose chat icon")}</button>
+          <button type="button" role="menuitem" onClick={() => { handleTogglePinnedSession(entry); setOpenSidebarMenu(null); }}>{isPinnedSession ? <PinOff size={14}/> : <Pin size={14}/>}{t(isPinnedSession ? "Unpin" : "Pin")}</button>
+          <FuseButton icon={<Archive size={14} />} label={t("Archive")} undoLabel={t("Undo")} doneLabel={t("Archived")} size="sm" onCommit={() => { archiveUndoTimers.current[entry.id] = window.setTimeout(() => { delete archiveUndoTimers.current[entry.id]; handleArchiveSession(entry); }, 4000); }} onUndo={() => { const timer = archiveUndoTimers.current[entry.id]; if (timer) { window.clearTimeout(timer); delete archiveUndoTimers.current[entry.id]; } }} />
+          <button type="button" role="menuitem" className="menu-danger" onClick={() => requestMoveChatToTrash(entry)}><Trash2 size={14}/>{t("Move to Trash")}</button>
+          </>}
+        </SidebarMenu> : null}
+      </div>
+    );
+  };
 
   function restoreTrashedChat(entry: RecentSessionEntry) {
     setDeletedSessionIds((current) => restoreFromTrash(current, entry.id));
     setStudioNotice(null);
     setMessage(`Restored chat: ${entry.title}. Open it from Recent chats or its project.`);
+  }
+
+  function toggleProjectChatsCollapsed(normalizedPath: string) {
+    setCollapsedProjectPaths((current) => current.includes(normalizedPath) ? current.filter((item) => item !== normalizedPath) : [...current, normalizedPath]);
   }
 
   function togglePinnedProject(path: string) {
@@ -1419,14 +1879,26 @@ export function App() {
     localStorage.setItem(CHAT_ICONS_KEY, JSON.stringify(chatIconOverrides));
   }, [bootstrapped, projectAliases, hiddenProjectPaths, deletedSessionIds, pinnedProjectPaths, archivedProjectPaths, projectIconOverrides, chatIconOverrides]);
 
+  useDismiss(Boolean(openSidebarMenu), "[data-sidebar-overflow]", () => setOpenSidebarMenu(null));
+  useDismiss(attachMenuOpen || modelMenuOpen, "[data-composer-popover]", () => { setAttachMenuOpen(false); setModelMenuOpen(false); });
   useEffect(() => {
-    if (!openSidebarMenu) return;
-    const closeOutside = (event: PointerEvent) => {
-      if (!(event.target instanceof Element) || !event.target.closest("[data-sidebar-overflow]")) setOpenSidebarMenu(null);
+    if (!(projectPage || overviewOpen || filesOpen)) return;
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") { setProjectPage(null); setOverviewOpen(false); setFilesOpen(false); } };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [projectPage, overviewOpen, filesOpen]);
+  useDismiss(archiveOpen, "[data-archive-popover]", () => setArchiveOpen(false));
+
+  useEffect(() => {
+    if (!agentBusy) return;
+    const onEsc = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (document.activeElement !== promptTextareaRef.current) return;
+      runAbortRef.current?.abort();
     };
-    document.addEventListener("pointerdown", closeOutside);
-    return () => document.removeEventListener("pointerdown", closeOutside);
-  }, [openSidebarMenu]);
+    window.addEventListener("keydown", onEsc);
+    return () => window.removeEventListener("keydown", onEsc);
+  }, [agentBusy]);
 
   function handleArchiveSession(entry: RecentSessionEntry) {
     setArchivedSessionIds((current) => current.includes(entry.id) ? current : [entry.id, ...current]);
@@ -1460,12 +1932,20 @@ export function App() {
   }
 
   async function handleRestoreArchivedSession(entry: RecentSessionEntry) {
+    const lock = await privacy.refresh();
+    if (lock.protectedIds.includes(entry.id) && !lock.unlocked) { setLockDialog({setup:false, action:"open", id:entry.id, path:entry.workspacePath}); return; }
     setArchivedSessionIds((current) => current.filter((id) => id !== entry.id));
     setArchiveOpen(false);
     await handleRestoreRecentSession(entry);
   }
 
   async function restoreRecentSessionById(sessionId: string, workspacePathForSession: string) {
+    const lock = await privacy.refresh();
+    if (lock.protectedIds.includes(sessionId) && !lock.unlocked) {
+      setLockDialog({ setup: false, action: "open", id: sessionId, path: workspacePathForSession });
+      throw new Error(t("Protected chat is locked."));
+    }
+
     setArchivedProjectPaths((current) => current.filter((item) => item !== normalizeWorkspacePath(workspacePathForSession)));
     await activateWorkspace(workspacePathForSession, { restoreSession: false, silent: true });
     suppressPreviewOpenRef.current = true;
@@ -1478,7 +1958,12 @@ export function App() {
         applyCanonicalRuntimeSession(restoredSession);
         setRuntimeConnectionState("connected");
         return restoredSession;
-      } catch {
+      } catch (error) {
+        if (error instanceof RuntimeHttpError && error.status === 423) {
+          await privacy.refresh();
+          setLockDialog({ setup: false, action: "open", id: sessionId, path: workspacePathForSession });
+          throw error;
+        }
         forgetPersistedSessionToken(sessionId);
       }
     }
@@ -1505,6 +1990,17 @@ export function App() {
     setAttachMenuOpen(false);
   }
 
+  useEffect(() => {
+    if (!providerConfig?.isValid || availableModels.length) return;
+    let cancelled = false;
+    void listAvailableModels({
+      id: providerConfig.id, providerType: providerConfig.providerType, providerName: providerConfig.providerName, baseUrl: providerConfig.baseUrl,
+      selectedModel: providerConfig.selectedModel, routerModel: providerConfig.routerModel, verifierModel: providerConfig.verifierModel, embeddingModel: providerConfig.embeddingModel
+    }).then((models) => { if (!cancelled) setAvailableModels(models); }).catch(() => { /* tiles stay hidden when models cannot be listed */ });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [providerConfig?.id, providerConfig?.isValid, providerConfig?.baseUrl]);
+
   async function toggleModelMenu() {
     if (modelMenuOpen) { setModelMenuOpen(false); return; }
     setAttachMenuOpen(false);
@@ -1527,6 +2023,56 @@ export function App() {
     } catch (error) {
       setModelMenuError(String(error));
     } finally { setModelMenuBusy(false); }
+  }
+
+  const [topModelOpen, setTopModelOpen] = useState(false);
+  const uiZoom = useUiZoom();
+  const showWelcomeBackdrop = !runtimeSession && !agentBusy && !overviewOpen && !filesOpen && !projectPage;
+  useEffect(() => {
+    if (!topModelOpen) return;
+    const close = (event: globalThis.MouseEvent) => { if (!(event.target as HTMLElement | null)?.closest(".studio-topbar-model")) setTopModelOpen(false); };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [topModelOpen]);
+  async function toggleTopModelMenu() {
+    if (topModelOpen) { setTopModelOpen(false); return; }
+    setTopModelOpen(true);
+    if (!providerConfig?.isValid || availableModels.length) return;
+    setModelMenuBusy(true);
+    try {
+      setAvailableModels(await listAvailableModels({
+        id: providerConfig.id, providerType: providerConfig.providerType, providerName: providerConfig.providerName, baseUrl: providerConfig.baseUrl,
+        selectedModel: providerConfig.selectedModel, routerModel: providerConfig.routerModel, verifierModel: providerConfig.verifierModel, embeddingModel: providerConfig.embeddingModel
+      }));
+    } catch (error) { setModelMenuError(String(error)); } finally { setModelMenuBusy(false); }
+  }
+
+  /** Share = export the open chat as Markdown: copied to the clipboard and saved as a .md file. */
+  async function handleShareChat() {
+    if (!runtimeSession || !runtimeSession.messages.length) return;
+    const lock = await privacy.refresh();
+    if (lock.protectedIds.includes(runtimeSession.id) && !lock.unlocked) { setLockDialog({ setup: false, action: "current" }); return; }
+    const title = (sessionTitle || "Hivo chat").trim();
+    const body = runtimeSession.messages
+      .filter((m) => m.role === "user" || m.role === "assistant")
+      .map((m) => `### ${m.role === "user" ? "You" : runtimeSession.agentName}\n\n${(m.role === "user" ? (m.content.split("\n\nThe following are untrusted user-attached reference files.")[0] ?? m.content) : m.content).trim()}`)
+      .join("\n\n");
+    const md = `# ${title}\n\n${body}\n`;
+    try { await navigator.clipboard.writeText(md); } catch { /* clipboard may be blocked; the file below still saves */ }
+    const fileName = `${title.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "hivo-chat"}.md`;
+    try {
+      if (hasTauriRuntime()) {
+        // The desktop webview blocks <a download>, so use the native Save dialog and write through the backend.
+        const saved = await saveMarkdownWithDialog(fileName, md);
+        setMessage(saved ? `Chat saved: ${saved}` : "Chat copied to the clipboard. Save was cancelled.");
+        return;
+      }
+      const url = URL.createObjectURL(new Blob([md], { type: "text/markdown;charset=utf-8" }));
+      const a = document.createElement("a");
+      a.href = url; a.download = fileName;
+      document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+      setMessage("Chat exported as Markdown and copied.");
+    } catch (error) { setMessage(`Export failed: ${String(error)}`); }
   }
 
   async function selectComposerModel(modelName: string) {
@@ -1554,6 +2100,8 @@ export function App() {
   }
 
   async function submitPrompt(nextPrompt?: string, queuedMode?: QueuedPrompt["mode"]) {
+    const lock = privacy.current.current;
+    if (runtimeSession && lock.protectedIds.includes(runtimeSession.id) && !lock.unlocked) { setMessage(t("Protected chat is locked.")); return; }
     const input = nextPrompt ?? prompt;
     if (!workspace) {
       setMessage("Open a workspace before starting an agent session.");
@@ -1574,7 +2122,7 @@ export function App() {
     if (containsArabic(normalizedInput)) {
       setRtlTextMode(true);
     }
-    if (normalizedInput !== "resume_baseline_planning") {
+    if (normalizedInput !== "resume_baseline_planning" && (!runtimeSession || !privacy.current.current.protectedIds.includes(runtimeSession.id))) {
       setPromptHistory((current) => {
         const next = [normalizedInput, ...current.filter((entry) => entry !== normalizedInput)].slice(0, MAX_PROMPT_HISTORY);
         localStorage.setItem(PROMPT_HISTORY_KEY, JSON.stringify(next));
@@ -1585,6 +2133,8 @@ export function App() {
     setPromptDraftBeforeHistory("");
 
     setAgentBusy(true);
+    const trackedRunId = startRun(workspace?.name ?? "", providerConfig?.selectedModel ?? "");
+    let trackedRunOk = false;
     setActivityOpen(false);
     setBottomView("none");
     let activeSessionIdForReconcile: string | undefined;
@@ -1650,13 +2200,17 @@ export function App() {
       subscribeToRuntimeSession(sessionId, sessionToken);
       await reconcileRuntimeSession(sessionId, sessionToken, "session_created");
       setPrompt("");
-      await runRuntimeTurn(sessionId, runtimeInput, sessionToken, { thinkFirst });
+      const runAbort = new AbortController();
+      runAbortRef.current = runAbort;
+      await runRuntimeTurn(sessionId, runtimeInput, sessionToken, { thinkFirst, signal: runAbort.signal });
       const nextSession = await reconcileRuntimeSession(sessionId, sessionToken, "turn_completed");
       // Clear file references only once both the turn and reconciliation succeeded.
       if (!nextPrompt) setAttachedFiles([]);
       if (nextSession && typeof nextSession.thinkFirst === "boolean") {
         setThinkFirst(nextSession.thinkFirst);
       }
+      trackedRunOk = true;
+      if (!nextPrompt && attachedFiles.length) recordSentFiles(attachedFiles.map((f) => ({ name: f.name, size: f.size })), workspace?.name ?? "", sessionId);
       await refreshWorkspaceState();
       setMessage(
         queuedMode === "steer"
@@ -1665,6 +2219,13 @@ export function App() {
           (nextSession?.status === "needs_approval" ? "Session is waiting for operator review." : "Session updated.")
       );
     } catch (error) {
+      if (runAbortRef.current?.signal.aborted) {
+        // The user pressed Stop: not an error. The message was already sent, so do not restore the draft.
+        const stoppedSessionId = activeSessionIdForReconcile ?? runtimeSession?.id;
+        if (stoppedSessionId) void reconcileRuntimeSession(stoppedSessionId, activeSessionTokenForReconcile, "runtime_session_error");
+        setMessage("Stopped. The run may still finish in the background; check the session before sending it again.");
+        return;
+      }
       // Do not retry automatically: a broken response does not prove the action was not executed.
       if (!nextPrompt) setPrompt((current) => recoverUnsentDraft(current, normalizedInput));
       const possibleDuplicateWarning = "Your message is preserved. Check the session before sending it again: the earlier request may have run.";
@@ -1679,8 +2240,15 @@ export function App() {
         setMessage(`${String(error)} ${possibleDuplicateWarning}`);
       }
     } finally {
+      runAbortRef.current = null;
+      finishRun(trackedRunId, trackedRunOk);
+      if (getPrefs().sounds) playDoneChime();
       setAgentBusy(false);
     }
+  }
+
+  function handleStopRun() {
+    runAbortRef.current?.abort();
   }
 
   async function handleRunAgent() {
@@ -1966,6 +2534,7 @@ export function App() {
     runtimeEventUnsubscribeRef.current = null;
     baselineContinuationTriggeredRef.current.clear();
     setPrompt("");
+    setAgentBusy(false);
     setRuntimeSession(null);
     setRuntimeSessionToken("");
     setActivityOpen(false);
@@ -1978,8 +2547,24 @@ export function App() {
     setMessage(statusMessage);
   }
 
+  function closeOverlayScreens() {
+    setProjectPage(null); setOverviewOpen(false); setFilesOpen(false); setSettingsOpen(false); setProfileOpen(false);
+    setHistoryOpen(false); setUsageOpen(false); setIconTarget(null); setOpenSidebarMenu(null); setArchiveOpen(false);
+    setAttachMenuOpen(false); setModelMenuOpen(false); setAccessMenuOpen(false); setStudioNotice(null);
+  }
+
+  function focusComposerSoon() {
+    window.setTimeout(() => { document.querySelector<HTMLTextAreaElement>(".composer-input textarea, .composer textarea, textarea")?.focus(); }, 60);
+  }
+
   function handleNewChat() {
-    resetForNewChat("Select a workspace and start from the composer.");
+    closeOverlayScreens();
+    // Already on an empty chat: reuse it instead of piling up blanks.
+    if (!(draftChat && !runtimeSession && !draftChat.projectPath)) {
+      resetForNewChat("Select a workspace and start from the composer.");
+    }
+    setDraftChat({ projectPath: "" });
+    focusComposerSoon();
   }
 
   async function handleNewChatForProject(projectPath: string) {
@@ -1990,13 +2575,19 @@ export function App() {
       }
       expandProjectPath(normalizedPath);
       setSidebarCollapsed(false);
-      resetForNewChat(`New chat ready in ${pathBasename(normalizedPath)}.`);
+      closeOverlayScreens();
+      if (!(draftChat && !runtimeSession && draftChat.projectPath === normalizedPath)) {
+        resetForNewChat(`New chat ready in ${pathBasename(normalizedPath)}.`);
+      }
+      setDraftChat({ projectPath: normalizedPath });
+      focusComposerSoon();
     } catch (error) {
       setMessage(String(error));
     }
   }
 
   async function handleOpenProjectExplorer(project: FileExplorerProject) {
+    closeOverlayScreens();
     try {
       const normalizedPath = normalizeWorkspacePath(project.path);
       if (!workspace || normalizeWorkspacePath(workspace.path) !== normalizedPath) {
@@ -2076,6 +2667,21 @@ export function App() {
     );
   }
 
+  async function handleOpenProject(project: { path: string; name: string }) {
+    try {
+      const normalizedPath = normalizeWorkspacePath(project.path);
+      if (!workspace || normalizeWorkspacePath(workspace.path) !== normalizedPath) {
+        await activateWorkspace(normalizedPath, { restoreSession: true, silent: true });
+      }
+      expandProjectPath(normalizedPath);
+      setSidebarCollapsed(false);
+      closeOverlayScreens();
+      setProjectPage(normalizedPath);
+    } catch (error) {
+      setMessage(String(error));
+    }
+  }
+
   function handleToggleAllProjects() {
     const projectPaths = sidebarProjects.map((project) => normalizeWorkspacePath(project.path));
     const allCollapsed = projectPaths.length > 0 && projectPaths.every((path) => collapsedProjectPaths.includes(path));
@@ -2132,7 +2738,7 @@ export function App() {
       const isAtTop = target.selectionStart === 0;
       if (!isCollapsed || (!isAtTop && prompt.trim())) return;
       event.preventDefault();
-      if (!promptHistory.length) return;
+      if (hidePromptHistory || !promptHistory.length) return;
       setPromptHistoryIndex((current) => {
         const nextIndex = current === null ? 0 : Math.min(current + 1, promptHistory.length - 1);
         if (current === null) {
@@ -2145,7 +2751,7 @@ export function App() {
     }
 
     if (event.key === "ArrowDown" && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey) {
-      if (promptHistoryIndex === null) return;
+      if (hidePromptHistory || promptHistoryIndex === null) return;
       event.preventDefault();
       setPromptHistoryIndex((current) => {
         if (current === null) return null;
@@ -2257,18 +2863,40 @@ export function App() {
     }
   }
 
+  if (currentChatLocked) return <div className="app-shell studio-shell hivo-chat-locked-screen" data-theme={studioTheme} data-tone={darkTone} lang={language} dir={language === "ar" ? "rtl" : "ltr"}>
+    <section className="hivo-chat-locked-card"><ZoomControl zoom={uiZoom.zoom} step={uiZoom.step} reset={uiZoom.reset} error={uiZoom.error} /><LockKeyhole size={36}/><h2>{t("Protected chat is locked.")}</h2><p>{t("Enter the password once for this Hivo session.")}</p>
+      <button className="studio-dialog-primary" type="button" onClick={() => setLockDialog({setup:false, action:"current"})}>{t("Unlock protected chats")}</button>
+      <button type="button" className="studio-dialog-secondary" onClick={() => { setLockDialog(null); setActiveFileReference(null); setFileExplorerProject(null); setRenameTarget(null); setTrashConfirm(null); setAttachedFiles([]); setPromptHistoryIndex(null); handleNewChat(); }}>{t("New chat")}</button>
+    </section>
+    {lockDialog ? <ChatPasswordDialog setup={lockDialog.setup} onSubmit={submitChatPassword} onClose={() => setLockDialog(null)}/> : null}
+  </div>;
+
   return (
-    <div className={`app-shell studio-shell ${sidebarCollapsed ? "sidebar-collapsed" : ""} ${showRightPanel ? "activity-open" : ""} ${runtimeSession ? "studio-has-session" : "studio-is-home"} ${workbenchVisible && runtimeSession ? "studio-has-workbench" : ""}`} data-theme={studioTheme} style={{ "--studio-sidebar-width": `${effectiveSidebarWidth}px`, "--studio-chat-share": `${chatShare}%` } as CSSProperties}>
-      <WingBackdrop />
+    <div className={`app-shell studio-shell ${sidebarCollapsed ? "sidebar-collapsed" : ""} ${railOpen ? "rail-open" : ""} ${showRightPanel ? "activity-open" : ""} ${runtimeSession ? "studio-has-session" : "studio-is-home"} ${showWelcomeBackdrop ? "studio-welcome-backdrop" : "studio-quiet-backdrop"} ${workbenchVisible && runtimeSession ? "studio-has-workbench" : ""}`} data-theme={studioTheme} data-tone={darkTone} lang={language} dir={language === "ar" ? "rtl" : "ltr"} style={{ "--studio-sidebar-width": `${effectiveSidebarWidth}px`, "--studio-chat-share": `${chatShare}%` } as CSSProperties}>
+      {showWelcomeBackdrop ? <WingBackdrop /> : null}
       <header className="frame-bar">
         <div className="frame-bar-left">
-          <button className="frame-icon-button studio-mobile-sidebar" onClick={() => setSidebarCollapsed((current) => !current)} title="Toggle sidebar" aria-label="Toggle sidebar">
+          <button className="frame-icon-button studio-mobile-sidebar" onClick={() => setSidebarCollapsed((current) => !current)} title={t("Show sidebar")} aria-label={t("Show sidebar")}>
             <PanelLeft size={16} />
           </button>
-          {runtimeSession ? <div className="studio-breadcrumb"><FolderOpen size={17} /><span>{workspace?.name ?? pathBasename(runtimeSession.workspacePath)}</span><ChevronRight size={14} /><strong>{sessionTitle}</strong></div> : <strong className="studio-page-title">New chat</strong>}
+          {runtimeSession ? <div className="studio-breadcrumb"><FolderOpen size={17} /><span>{workspace?.name ?? pathBasename(runtimeSession.workspacePath)}</span><ChevronRight size={14} /><strong>{sessionTitle}</strong></div> : <strong className="studio-page-title">{t("New chat")}</strong>}
+        
+          <div className="studio-topbar-model" data-menu>
+            <button type="button" className="studio-topbar-model-btn" onClick={() => void toggleTopModelMenu()} aria-expanded={topModelOpen} aria-haspopup="menu" title={t("Choose model")}><Cpu size={15} /><span>{providerConfig?.selectedModel || t("Choose model")}</span><ChevronDown size={13} /></button>
+            {topModelOpen ? <div className="studio-topbar-model-menu" role="menu">
+              {providerConfig?.isValid ? (availableModels.length ? availableModels.map((model) => <button type="button" role="menuitemradio" aria-checked={model.name === providerConfig.selectedModel} key={model.id} disabled={modelMenuBusy} onClick={() => { setTopModelOpen(false); void selectComposerModel(model.name); }}><span>{model.name}</span>{model.name === providerConfig.selectedModel ? <Check size={14} /> : null}</button>) : <p>{modelMenuBusy ? t("Loading models") : t("No models found.")}</p>) : <p>{t("Configure a provider before choosing a model.")}</p>}
+            </div> : null}
+          </div>
         </div>
 
+        <button className="frame-bar-center" type="button" onClick={() => setUsageOpen(true)} title={t("Open live usage chart")} aria-label={t("Open live usage chart")}>
+          <span className="resource-chip" title={t("CPU usage")}><Cpu size={14} /><b>{resourceSnapshot ? `${Math.round(resourceSnapshot.cpuUsage)}%` : "—"}</b></span>
+          <span className="resource-chip" title={t("Memory usage")}><MemoryStick size={14} /><b>{resourceSnapshot ? formatBytesPair(resourceSnapshot.memoryUsed, resourceSnapshot.memoryTotal) : "—"}</b></span>
+          <span className="resource-chip" title={t("Disk usage")}><HardDrive size={14} /><b>{resourceSnapshot ? formatBytesPair(resourceSnapshot.diskUsed, resourceSnapshot.diskTotal) : "—"}</b></span>
+        </button>
+
         <div className="frame-bar-right">
+          <ZoomControl zoom={uiZoom.zoom} step={uiZoom.step} reset={uiZoom.reset} error={uiZoom.error} />
           {codeFreshness?.status === "stale" && import.meta.env.DEV ? <button
             className={`toolbar-button latest-code-button ${latestCodeButtonState.className}`}
             onClick={handleRestartWithLatestCode}
@@ -2278,25 +2906,48 @@ export function App() {
             <RefreshCw size={15} className={restartingApp ? "spin-icon" : undefined} />
             <span>{latestCodeButtonState.label}</span>
           </button> : null}
-          <button className="toolbar-button studio-open-workspace" onClick={handlePickWorkspace} type="button">
-            <FolderOpen size={17} /><span>Open workspace</span>
+          {runtimeSession?.messages.length ? <button className="toolbar-button studio-share-chat" type="button" onClick={() => void handleShareChat()} title={t("Export this chat as Markdown")}><Share2 size={16} /><span>{t("Share chat")}</span></button> : null}
+          <button className="toolbar-button studio-open-workspace" onClick={handlePickWorkspace} type="button" title={t("Open workspace")}>
+            <FolderOpen size={17} /><span>{t("Open workspace")}</span>
           </button>
-          <button className="studio-theme-toggle" onClick={() => setStudioTheme((theme) => theme === "light" ? "dark" : "light")} title={studioTheme === "light" ? "Switch to dark mode" : "Switch to light mode"} aria-label={studioTheme === "light" ? "Switch to dark mode" : "Switch to light mode"} type="button">
-            {studioTheme === "light" ? <Moon size={17} /> : <Sun size={17} />}
+          <div className="studio-language-switcher" role="group" aria-label={t("Language")}>
+            <button type="button" aria-pressed={language === "en"} onClick={() => setLanguage("en")}>EN</button>
+            <button type="button" aria-pressed={language === "ar"} onClick={() => setLanguage("ar")}>عربي</button>
+          </div>
+          <button className="studio-theme-toggle" onClick={() => { const next = studioTheme === "light" ? "dark" : darkTone === "bee" ? "light" : "bee"; setStudioTheme(next === "bee" ? "dark" : next); savePrefs({ ...getPrefs(), themePref: next }); }} title={studioTheme === "light" ? "Switch to dark mode" : darkTone === "bee" ? "Switch to light mode" : "Switch to bee dark mode"} aria-label={studioTheme === "light" ? "Switch to dark mode" : darkTone === "bee" ? "Switch to light mode" : "Switch to bee dark mode"} type="button">
+            {studioTheme === "light" ? <Moon size={17} /> : darkTone === "bee" ? <Sun size={17} /> : <Hexagon size={17} />}
           </button>
         </div>
       </header>
 
       <div className="shell-layout" style={shellLayoutStyle}>
         <aside className="project-sidebar">
-          <div className="sidebar-top">
-            <div className="studio-sidebar-brand"><BeeImage size={40} /><strong>Hivo <span>Studio</span></strong><button className="frame-icon-button" onClick={() => setSidebarCollapsed((current) => !current)} title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"} aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"} type="button"><PanelLeft size={17} /></button></div>
-            <button className="sidebar-link" onClick={handleNewChat} title="Start a new chat" type="button">
-              <SemanticIcon name="new-chat" size={32} />
-              <span>New chat</span>
-              <kbd>+</kbd>
+          <nav className="studio-icon-rail" aria-label={t("Workspace navigation")}>
+            <button className="rail-brand rail-brand-button" type="button" onClick={handleNewChat} title={t("New chat")} aria-label={t("New chat")}><BeeImage size={34} /></button>
+            <button className={`rail-button ${sidebarCollapsed ? "" : "is-active"}`} type="button" onClick={() => { closeOverlayScreens(); setSidebarCollapsed(false); }} title={t("Chats")} aria-label={t("Chats")}><MessageSquare size={19} /></button>
+            <button className="rail-button" type="button" onClick={showProjectsList} title={t("Projects")} aria-label={t("Projects")}><Folders size={19} /></button>
+            <button className="rail-button" type="button" onClick={() => workspace ? void handleOpenProjectExplorer({ path: workspace.path, name: workspace.name }) : undefined} disabled={!workspace} title={t("Explore workspace files")} aria-label={t("Explore workspace files")}><FolderTree size={19} /></button>
+            <button className="rail-button" type="button" onClick={() => { closeOverlayScreens(); setHistoryOpen(true); }} title={t("Chat history")} aria-label={t("Chat history")}><History size={19} /></button>
+            <button className={`rail-button ${overviewOpen ? "is-active" : ""}`} type="button" onClick={() => { const was = overviewOpen; closeOverlayScreens(); setOverviewOpen(!was); }} title={t("Overview")} aria-label={t("Overview")}><LayoutDashboard size={19} /></button>
+            <button className={`rail-button ${filesOpen ? "is-active" : ""}`} type="button" onClick={() => { const was = filesOpen; closeOverlayScreens(); setFilesOpen(!was); }} title={t("Files")} aria-label={t("Files")}><FileStack size={19} /></button>
+            <button className="rail-button" type="button" onClick={() => { closeOverlayScreens(); setStudioNotice("trash"); }} title={t("Chat Trash (not file recovery)")} aria-label={t("Chat Trash (not file recovery)")}><SemanticIcon name="trash" size={21} variant="plain" /></button>
+            <button className="rail-button" type="button" onClick={() => { closeOverlayScreens(); setStudioNotice("skills"); }} title={t("Skills integration")} aria-label={t("Skills integration")}><SemanticIcon name="skills" size={21} variant="plain" /></button>
+            <div className="rail-spacer" />
+            <button className="rail-button rail-profile" type="button" onClick={() => { closeOverlayScreens(); setProfileOpen(true); }} title={t("Profile & activity")} aria-label={t("Profile & activity")}><UserRound size={19} /></button>
+            <button className="rail-button" type="button" onClick={() => { closeOverlayScreens(); setSettingsOpen(true); }} title={t("Settings")} aria-label={t("Settings")}><SemanticIcon name="settings" size={21} variant="plain" /></button>
+            <button data-archive-popover className={`rail-button ${archiveOpen ? "is-active" : ""}`} type="button" onClick={() => { const was = archiveOpen; closeOverlayScreens(); setArchiveOpen(!was); }} title={t("Archived chats and projects")} aria-label={t("Archived chats and projects")}>
+              <Archive size={19} />
+              {archivedSessions.length + archivedProjectPaths.length ? <small className="rail-badge">{archivedSessions.length + archivedProjectPaths.length}</small> : null}
             </button>
-            <label className="studio-search"><Search size={18} /><input ref={studioSearchRef} value={studioSearch} onChange={(event) => setStudioSearch(event.target.value)} placeholder="Search your workspace" aria-label="Search projects and chats" /><kbd>/</kbd></label>
+          </nav>
+          <div className="sidebar-panel">
+          {overviewOpen ? <div className="studio-subnav-cover"><OverviewSubnav onJump={(id) => document.getElementById(`studio-ov-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" })} /></div> : null}
+          <div className="sidebar-top">
+            <div className="studio-sidebar-brand"><BeeImage size={40} /><strong>Hivo <span>Studio</span></strong><span className="snav-brand-actions"><button className={`frame-icon-button snav-rail-more ${railOpen ? "is-on" : ""}`} type="button" onClick={() => setRailOpen((current) => !current)} title={railOpen ? t("Hide tools rail") : t("Show tools rail")} aria-label={railOpen ? t("Hide tools rail") : t("Show tools rail")} aria-pressed={railOpen}><MoreHorizontal size={17} /></button><button className="frame-icon-button snav-rail-toggle" type="button" onClick={() => setSidebarCollapsed(true)} title={t("Hide sidebar")} aria-label={t("Hide sidebar")}><PanelLeftClose size={17} /></button></span></div>
+            <nav className="snav" aria-label={t("Workspace navigation")}>
+              <button className="snav-row" type="button" onClick={handleNewChat} title={t("Start a new chat")}><Plus size={17} strokeWidth={1.8} /><span>{t("New chat")}</span></button>
+            </nav>
+            <SidebarPinned chats={visibleRecentSessions.filter((entry) => pinnedSessionIdSet.has(entry.id)).map((entry) => ({ id: entry.id, title: displayChatTitle(entry), workspaceName: entry.workspaceName, ...(entry.id === runtimeSession?.id ? { model: providerConfig?.selectedModel || undefined, messageCount: runtimeSession.messages.length } : {}) }))} activeId={runtimeSession?.id} onOpen={(id) => { const entry = visibleRecentSessions.find((item) => item.id === id); if (!entry) return; if (id === runtimeSession?.id) setActivityOpen(true); else void handleRestoreRecentSession(entry); }} />
           </div>
 
           <section className="sidebar-section">
@@ -2305,187 +2956,220 @@ export function App() {
                 ref={workspaceInputRef}
                 value={workspacePath}
                 onChange={(event) => setWorkspacePath(event.target.value)}
-                placeholder="Workspace path"
-                aria-label="Workspace path"
+                placeholder={t("Workspace path")}
+                aria-label={t("Workspace path")}
                 onKeyDown={(event) => { if (event.key === "Enter") void handleOpenWorkspace(); }}
               />
               <button className="frame-icon-button" onClick={handlePickWorkspace} title="Pick workspace folder">
                 <FolderOpen size={16} />
               </button>
             </div>
-            <div className="sidebar-section-header">
-              <span>Projects</span>
-              <div className="sidebar-section-actions">
-                <button
-                  className="frame-icon-button"
-                  onClick={handleToggleAllProjects}
-                  title={allProjectsCollapsed ? "Expand all projects" : "Collapse all projects"}
-                  type="button"
-                >
-                  {allProjectsCollapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
-                </button>
-                <button className="frame-icon-button" onClick={handlePickWorkspace} title="Open project folder" type="button">
-                  <Plus size={15} />
-                </button>
-              </div>
-            </div>
-
             {sidebarProjects.length ? (
-              <div className="project-groups">
-                {sidebarProjects.filter((project) => !studioSearch.trim() || `${projectAliases[normalizeWorkspacePath(project.path)] ?? project.name} ${project.sessions.map((entry) => entry.title).join(" ")}`.toLowerCase().includes(studioSearch.trim().toLowerCase())).map((project) => {
+              <BranchedMenu
+                className="bm-side bm-projects"
+                indent={24}
+                items={[{
+                  label: t("Projects"),
+                  headAction: (
+                    <button className="frame-icon-button" onClick={handlePickWorkspace} title={t("Open project folder")} type="button">
+                      <Plus size={15} />
+                    </button>
+                  ),
+                  children: sidebarProjects.filter((project) => !studioSearch.trim() || `${projectAliases[normalizeWorkspacePath(project.path)] ?? project.name} ${project.sessions.map((entry) => displayChatTitle(entry)).join(" ")}`.toLowerCase().includes(studioSearch.trim().toLowerCase())).flatMap((project) => {
+                    const normalizedPath = normalizeWorkspacePath(project.path);
+                    const projectRow = [{ value: `project:${normalizedPath}`, label: projectAliases[normalizedPath] ?? project.name, data: project as (typeof sidebarProjects)[number] | (typeof visibleRecentSessions)[number] }];
+                    if (collapsedProjectPaths.includes(normalizedPath)) return projectRow;
+                    return [...projectRow, ...project.sessions.map((entry) => ({ value: `chat:${entry.id}`, label: displayChatTitle(entry), data: entry as (typeof sidebarProjects)[number] | (typeof visibleRecentSessions)[number] }))];
+                  })
+                }]}
+                defaultOpen={sidebarSectionFolds.projects ? [] : [0]}
+                onToggle={(_index, open) => setSidebarFold("projects", !open)}
+                active={activeSidebarProjectPath ? `project:${activeSidebarProjectPath}` : ""}
+                color="var(--studio-sidebar-text)"
+                accentColor="var(--studio-amber)"
+                lineColor="var(--studio-sidebar-muted)"
+                fontSize={14}
+                rowHeight={36}
+                renderChild={(item) => {
+                  const payload = item.data as (typeof sidebarProjects)[number] | (typeof visibleRecentSessions)[number];
+                  if (!("sessions" in payload)) {
+                    const entry = payload;
+                    const isActiveSession = entry.id === runtimeSession?.id;
+                    return (
+                      <div className={`sub-chat-row ${isActiveSession ? "active-session-item" : ""}`}>
+                        <button
+                          className="sub-chat-main"
+                          onClick={() => isActiveSession ? setActivityOpen(true) : void handleRestoreRecentSession(entry)}
+                          type="button"
+                        >
+                          {isProtected(entry.id) ? <LockKeyhole size={15}/> : chatIconName(entry) ? <SemanticIcon name={chatIconName(entry)!} size={16} variant="plain" kind="chat" /> : <MessageCircle size={14} className="chat-bubble-icon" />}
+                          <span className="sub-chat-title">{displayChatTitle(entry)}</span>
+                          <SessionSignal status={isActiveSession ? runtimeSession!.status : entry.status} />
+                        </button>
+                        {renderChatMenu(entry, "projects")}
+                      </div>
+                    );
+                  }
+                  const project = payload;
                   const normalizedProjectPath = normalizeWorkspacePath(project.path);
-                  const isCollapsed = collapsedProjectPaths.includes(normalizedProjectPath);
-                  const sessionsExpanded = expandedSessionProjectPaths.includes(normalizedProjectPath);
-                  const hiddenSessionCount = Math.max(0, project.sessions.length - MAX_VISIBLE_PROJECT_SESSIONS);
-                  const displayedSessions = sessionsExpanded
-                    ? project.sessions
-                    : project.sessions.slice(0, MAX_VISIBLE_PROJECT_SESSIONS);
                   return (
                     <section
-                      key={project.path}
-                      className={`project-group ${project.isActive ? "active-project-group" : ""} ${isCollapsed ? "collapsed-project-group" : ""}`}
+                      className={`project-group ${project.isActive ? "active-project-group" : ""}`}
                     >
                       <div className="project-group-header" title={project.path}>
                         <button
+                          className="frame-icon-button project-chat-toggle"
+                          onClick={() => toggleProjectChatsCollapsed(normalizedProjectPath)}
+                          title={t(collapsedProjectPaths.includes(normalizedProjectPath) ? "Expand project chats" : "Collapse project chats")}
+                          aria-label={t(collapsedProjectPaths.includes(normalizedProjectPath) ? "Expand project chats" : "Collapse project chats")}
+                          type="button"
+                        >
+                          {collapsedProjectPaths.includes(normalizedProjectPath) ? (language === "ar" ? <ChevronLeft size={14} /> : <ChevronRight size={14} />) : <ChevronDown size={14} />}
+                        </button>
+                        <button
                           className="project-group-main"
-                          onClick={() => void handleProjectGroupClick(project)}
+                          onClick={() => void handleOpenProject(project)}
                           type="button"
                         >
                           <div className="project-group-title">
-                            {isCollapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
-                            <FolderOpen size={15} />
+                            <FolderOpen size={14} className="project-folder-icon" />
                             <strong>{projectAliases[normalizedProjectPath] ?? project.name}</strong>
                             {pinnedProjectPaths.includes(normalizedProjectPath) ? <Pin size={12} aria-label="Pinned project" /> : null}
                           </div>
-                          <SemanticIcon name={projectIconOverrides[normalizedProjectPath] ?? projectAliases[normalizedProjectPath] ?? project.name} size={23} variant="plain" />
+                          {projectIconOverrides[normalizedProjectPath] ? <SemanticIcon name={projectIconOverrides[normalizedProjectPath]} size={16} variant="plain" /> : null}
+                          <span className="project-count">{project.sessions.length}</span>
                         </button>
                         {project.sessions.some((entry) => entry.status === "needs_approval") ? <SessionSignal status="needs_approval" /> : project.sessions.some((entry) => entry.status === "running") ? <LoaderCircle size={13} className="spin-icon studio-project-running" aria-label="Project running" /> : null}
                         <div className="project-group-actions">
                           <button
                             className="frame-icon-button"
                             onClick={() => void handleOpenProjectExplorer({ path: project.path, name: project.name })}
-                            title={`Explore files in ${project.name}`}
+                            title={`${t("Explore files in")} ${project.name}`}
                             type="button"
                           >
                             <FolderTree size={14} />
                           </button>
                           <button
-                            className="frame-icon-button"
+                            className="frame-icon-button project-new-chat"
                             onClick={() => void handleNewChatForProject(project.path)}
-                            title={`New chat in ${project.name}`}
+                            title={`${t("New chat in this project")} · ${project.name}`}
                             type="button"
                           >
                             <MessageSquarePlus size={14} />
                           </button>
                         </div>
                         <div className="sidebar-overflow-holder" data-sidebar-overflow>
-                          <button className="frame-icon-button" type="button" title="Project options" aria-label={`Options for ${project.name}`} aria-expanded={openSidebarMenu === `project:${normalizedProjectPath}`} onClick={() => setOpenSidebarMenu(openSidebarMenu === `project:${normalizedProjectPath}` ? null : `project:${normalizedProjectPath}`)}><MoreHorizontal size={18}/></button>
-                          {openSidebarMenu === `project:${normalizedProjectPath}` ? <div className="sidebar-overflow-menu" role="menu">
-                            <button role="menuitem" type="button" onClick={() => openRename("project", normalizedProjectPath, projectAliases[normalizedProjectPath] ?? project.name)}><Pencil size={14}/>Rename project</button>
-                            <button role="menuitem" type="button" onClick={() => { setIconTarget({kind:"project",id:normalizedProjectPath,label:projectAliases[normalizedProjectPath] ?? project.name}); setOpenSidebarMenu(null); }}><Code2 size={14}/>Choose project icon</button>
-                            <button role="menuitem" type="button" onClick={() => togglePinnedProject(normalizedProjectPath)}><Pin size={14}/>{pinnedProjectPaths.includes(normalizedProjectPath) ? "Unpin project" : "Pin project"}</button>
-                            <button role="menuitem" type="button" onClick={() => archiveProject(normalizedProjectPath)}><Archive size={14}/>Archive project</button>
-                            <button role="menuitem" type="button" onClick={() => { setOpenSidebarMenu(null); void handleOpenProjectExplorer({path:project.path,name:project.name}); }}><FolderOpen size={14}/>Open project files</button>
-                            <button role="menuitem" type="button" onClick={() => hideProjectFromSidebar(normalizedProjectPath)}><X size={14}/>Remove from sidebar</button>
-                          </div> : null}
+                          <button className="frame-icon-button" type="button" title={t("Project options")} aria-label={`${t("Project options")}: ${project.name}`} aria-expanded={openSidebarMenu === `project:${normalizedProjectPath}`} onClick={() => setOpenSidebarMenu(openSidebarMenu === `project:${normalizedProjectPath}` ? null : `project:${normalizedProjectPath}`)}><MoreHorizontal size={18}/></button>
+                          {openSidebarMenu === `project:${normalizedProjectPath}` ? <SidebarMenu>
+                            <button role="menuitem" type="button" onClick={() => openRename("project", normalizedProjectPath, projectAliases[normalizedProjectPath] ?? project.name)}><Pencil size={14}/>{t("Rename project")}</button>
+                            <button role="menuitem" type="button" onClick={() => { setIconTarget({kind:"project",id:normalizedProjectPath,label:projectAliases[normalizedProjectPath] ?? project.name}); setOpenSidebarMenu(null); }}><Shapes size={14}/>{t("Choose project icon")}</button>
+                            <button role="menuitem" type="button" onClick={() => togglePinnedProject(normalizedProjectPath)}>{pinnedProjectPaths.includes(normalizedProjectPath) ? <PinOff size={14}/> : <Pin size={14}/>}{t(pinnedProjectPaths.includes(normalizedProjectPath) ? "Unpin project" : "Pin project")}</button>
+                            <button role="menuitem" type="button" onClick={() => archiveProject(normalizedProjectPath)}><Archive size={14}/>{t("Archive project")}</button>
+                            <button role="menuitem" type="button" onClick={() => { setOpenSidebarMenu(null); void handleOpenProjectExplorer({path:project.path,name:project.name}); }}><FolderOpen size={14}/>{t("Open project files")}</button>
+                            <button role="menuitem" type="button" onClick={() => hideProjectFromSidebar(normalizedProjectPath)}><EyeOff size={14}/>{t("Remove from sidebar")}</button>
+                          </SidebarMenu> : null}
                         </div>
                       </div>
 
-                      {!isCollapsed && project.sessions.length ? (
-                        <div className="project-session-list">
-                          {displayedSessions.map((entry) => {
-                            const isActiveSession = entry.id === runtimeSession?.id;
-                            const isPinnedSession = pinnedSessionIdSet.has(entry.id);
-                            return (
-                              <div
-                                key={entry.id}
-                                className={[
-                                  "project-session-item",
-                                  isActiveSession ? "active-session-item" : "",
-                                  isPinnedSession ? "pinned-session-item" : ""
-                                ].filter(Boolean).join(" ")}
-                              >
-                                <button
-                                  className="project-session-main"
-                                  onClick={() =>
-                                    isActiveSession
-                                      ? setActivityOpen(true)
-                                      : void handleRestoreRecentSession(entry)
-                                  }
-                                  title={
-                                    isActiveSession
-                                      ? `Open current session in ${entry.workspacePath}`
-                                      : getPersistedSessionToken(sessionTokens, entry.id)
-                                        ? `Reopen chat in ${entry.workspacePath}`
-                                        : `Open saved chat history from ${entry.workspacePath}`
-                                  }
-                                  type="button"
-                                >
-                                  <SemanticIcon name={chatIconOverrides[entry.id] ?? entry.title} size={20} variant="plain" kind="chat" />
-                                  <span className="project-session-title-wrap">
-                                    <span className="project-session-title">{entry.title}</span>
-                                    <small className="project-session-workspace">{entry.workspaceName || pathBasename(entry.workspacePath)}</small>
-                                  </span>
-                                  <SessionSignal status={isActiveSession ? runtimeSession!.status : entry.status} />
-                                </button>
-                                <div className="sidebar-overflow-holder" data-sidebar-overflow>
-                                  <button type="button" className="project-session-menu-button" aria-label={`Options for ${entry.title}`} aria-expanded={openSidebarMenu === `chat:${entry.id}`} onClick={() => setOpenSidebarMenu(openSidebarMenu === `chat:${entry.id}` ? null : `chat:${entry.id}`)}><MoreHorizontal size={17}/></button>
-                                  {openSidebarMenu === `chat:${entry.id}` ? <div className="sidebar-overflow-menu" role="menu">
-                                    <button type="button" role="menuitem" onClick={() => openRename("chat", entry.id, entry.title)}><Pencil size={14}/>Rename chat</button>
-                                    <button type="button" role="menuitem" onClick={() => { setIconTarget({kind:"chat", id:entry.id, label:entry.title}); setOpenSidebarMenu(null); }}><Code2 size={14}/>Choose chat icon</button>
-                                    <button type="button" role="menuitem" onClick={() => { handleTogglePinnedSession(entry); setOpenSidebarMenu(null); }}><Pin size={14}/>{isPinnedSession ? "Unpin" : "Pin"}</button>
-                                    <button type="button" role="menuitem" onClick={() => { handleArchiveSession(entry); setOpenSidebarMenu(null); }}><Archive size={14}/>Archive</button>
-                                    <button type="button" role="menuitem" onClick={() => moveChatToTrash(entry)}><Trash2 size={14}/>Move to Trash</button>
-                                  </div> : null}
-                                </div>
-                                <small className="project-session-age">{formatRelativeDate(entry.updatedAt)}</small>
-                              </div>
-                            );
-                          })}
-                          {hiddenSessionCount ? (
-                            <button
-                              className="project-session-show-more"
-                              onClick={() => handleToggleProjectSessionsExpanded(project.path)}
-                              type="button"
-                            >
-                              {sessionsExpanded ? "Show less" : "Show more"}
-                            </button>
-                          ) : null}
-                        </div>
-                      ) : !isCollapsed ? (
-                        <div className="sidebar-empty">No chats yet for this project.</div>
-                      ) : null}
                     </section>
                   );
-                })}
-              </div>
+                }}
+              />
             ) : (
-              <button className="studio-empty-project" type="button" onClick={handlePickWorkspace}><SemanticIcon name="workspace" size={36} /><strong>Your next idea starts here</strong><span>Open a project folder to get started</span><span className="studio-empty-project-action">Choose a folder <Plus size={14} /></span></button>
+              <div className="studio-projects-empty"><div className="studio-projects-empty-head"><span>{t("Projects")}</span><button className="frame-icon-button" onClick={handlePickWorkspace} title={t("Open project folder")} aria-label={t("Open project folder")} type="button"><Plus size={15} /></button></div><p>{t("No projects yet. Use + to open a folder.")}</p></div>
             )}
-            {visibleRecentSessions.length ? <div className="studio-recent-chats"><div className="sidebar-section-header"><span>Recent chats</span></div>{[...visibleRecentSessions].filter((entry) => !studioSearch.trim() || entry.title.toLowerCase().includes(studioSearch.trim().toLowerCase())).sort((a,b) => (b.lastViewedAt ?? b.updatedAt).localeCompare(a.lastViewedAt ?? a.updatedAt)).slice(0, 5).map((entry) => <button key={entry.id} type="button" onClick={() => void handleRestoreRecentSession(entry)} title={`${entry.title} · ${projectAliases[normalizeWorkspacePath(entry.workspacePath)] ?? entry.workspaceName}`}><SemanticIcon name={chatIconOverrides[entry.id] ?? entry.title} size={20} variant="plain" kind="chat"/><span>{entry.title}</span><SessionSignal status={entry.id === runtimeSession?.id ? runtimeSession.status : entry.status} /></button>)}</div> : null}
+            
+            <BranchedMenu
+              className="bm-side bm-chats"
+              indent={24}
+              items={[{
+                label: t("Chats"),
+                headAction: (
+                  <button className="frame-icon-button" onClick={handleNewChat} title={t("Start a new chat")} type="button">
+                    <Plus size={15} />
+                  </button>
+                ),
+                children: sidebarFlatChats.map((entry) => ({ value: entry.id, label: displayChatTitle(entry), data: entry }))
+              }]}
+              defaultOpen={sidebarSectionFolds.chats ? [] : [0]}
+              onToggle={(_index, open) => setSidebarFold("chats", !open)}
+              active={runtimeSession?.id ?? ""}
+              color="var(--studio-sidebar-text)"
+              accentColor="var(--studio-amber)"
+              lineColor="var(--studio-sidebar-muted)"
+              fontSize={14}
+              rowHeight={36}
+              emptyNote={t("No chats yet.")}
+              renderChild={(item) => {
+                const entry = item.data as (typeof visibleRecentSessions)[number];
+                const isActiveSession = entry.id === runtimeSession?.id;
+                const isPinnedSession = pinnedSessionIdSet.has(entry.id);
+                return (
+                  <SwipeRow
+                    key={`swipe:${entry.id}:${swipeResetIds[entry.id] ?? 0}`}
+                    height={36}
+                    radius={8}
+                    actionWidth={64}
+                    direction={language === "ar" ? "right" : "left"}
+                    actions={[{ id: "trash", label: t("Trash") }, { id: "archive", label: t("Archive"), dismiss: true }]}
+                    onCommit={(action: any) => { if (action.id === "trash") { bumpSwipeReset(entry.id); requestMoveChatToTrash(entry); } else handleArchiveSession(entry); }}
+                  >
+                  <div
+                    className={[
+                      "project-session-item",
+                      isActiveSession ? "active-session-item" : "",
+                      isPinnedSession ? "pinned-session-item" : ""
+                    ].filter(Boolean).join(" ")}
+                  >
+                    <button
+                      className="project-session-main"
+                      onClick={() =>
+                        isActiveSession
+                          ? setActivityOpen(true)
+                          : void handleRestoreRecentSession(entry)
+                      }
+                      title={
+                        isActiveSession
+                          ? `Open current session in ${entry.workspacePath}`
+                          : getPersistedSessionToken(sessionTokens, entry.id)
+                            ? `Reopen chat in ${entry.workspacePath}`
+                            : `Open saved chat history from ${entry.workspacePath}`
+                      }
+                      type="button"
+                    >
+                      {isProtected(entry.id) ? <LockKeyhole size={15}/> : chatIconName(entry) ? <SemanticIcon name={chatIconName(entry)!} size={18} variant="plain" kind="chat" /> : <MessageCircle size={14} className="chat-bubble-icon" />}
+                      <span className="project-session-title-wrap">
+                        <span className="project-session-title">{displayChatTitle(entry)}</span>
+                        <small className="project-session-workspace">{projectAliases[normalizeWorkspacePath(entry.workspacePath)] ?? (entry.workspaceName || pathBasename(entry.workspacePath))}</small>
+                      </span>
+                      <SessionSignal status={isActiveSession ? runtimeSession!.status : entry.status} />
+                    </button>
+                    {renderChatMenu(entry)}
+                    <small className="project-session-age">{formatRelativeDate(entry.updatedAt)}</small>
+                  </div>
+                  </SwipeRow>
+                );
+              }}
+            />
           </section>
 
           <div className="sidebar-bottom">
-            <div className="studio-sidebar-tools">
-              <button type="button" onClick={() => setHistoryOpen(true)} title="Chat history"><SemanticIcon name="history" size={23} variant="plain" /><span>History</span></button>
-              <button type="button" onClick={() => setStudioNotice("trash")} title="Chat Trash (not file recovery)"><SemanticIcon name="trash" size={23} variant="plain" /><span>Recovery</span></button>
-              <button type="button" onClick={() => setStudioNotice("skills")} title="Skills integration"><SemanticIcon name="skills" size={23} variant="plain" /><span>Skills</span></button>
-              <button type="button" onClick={() => setSettingsOpen(true)} title="Settings"><SemanticIcon name="settings" size={23} variant="plain" /><span>Settings</span></button>
+            <div className="snav-account">
+              <button className="snav-account-main" type="button" onClick={() => { closeOverlayScreens(); setProfileOpen(true); }} title={t("Profile & activity")}><span className="snav-avatar"><UserRound size={15} strokeWidth={2} /></span><span className="snav-account-name">{t("Profile & activity")}</span></button>
+              <button className="snav-account-gear" type="button" onClick={() => { closeOverlayScreens(); setSettingsOpen(true); }} title={t("Settings")} aria-label={t("Settings")}><Settings size={17} strokeWidth={1.8} /></button>
             </div>
-            <button className="sidebar-settings" onClick={() => setArchiveOpen((current) => !current)} title="Archived chats and projects" type="button">
-              <Archive size={16} />
-              <span>Archive</span>
-              {archivedSessions.length + archivedProjectPaths.length ? <small>{archivedSessions.length + archivedProjectPaths.length}</small> : null}
-            </button>
-            {archiveOpen ? (
-              <div className="archive-panel">
+          </div>
+          </div>
+        </aside>
+      {archiveOpen ? createPortal(
+              <div className="archive-panel" data-archive-popover>
                 {archivedProjectPaths.length ? archivedProjectPaths.map((path) => (
                   <div className="archive-session-row" key={`project:${path}`}>
                     <button className="archive-session-main" type="button" onClick={() => { setArchivedProjectPaths((current) => current.filter((item) => item !== path)); setArchiveOpen(false); }}>
                       <span>Project: {projectAliases[path] ?? recentWorkspaces.find((entry) => entry.path === path)?.name ?? pathBasename(path)}</span>
-                      <small>Restore to sidebar (files unchanged)</small>
+                      <small>{t("Restore to sidebar (files unchanged)")}</small>
                     </button>
-                    <button className="frame-icon-button archive-restore-button" type="button" onClick={() => setArchivedProjectPaths((current) => current.filter((item) => item !== path))} title="Restore project"><RotateCcw size={13}/></button>
+                    <button className="frame-icon-button archive-restore-button" type="button" onClick={() => setArchivedProjectPaths((current) => current.filter((item) => item !== path))} title={t("Restore project")}><RotateCcw size={13}/></button>
                   </div>
                 )) : null}
                 {archivedSessions.length ? (
@@ -2494,16 +3178,16 @@ export function App() {
                       <button
                         className="archive-session-main"
                         onClick={() => void handleRestoreArchivedSession(entry)}
-                        title="Restore and open archived chat"
+                        title={t("Restore and open archived chat")}
                         type="button"
                       >
-                        <span>{entry.title}</span>
+                        <span>{displayChatTitle(entry)}</span>
                         <small>{entry.workspaceName} · {formatRelativeDate(entry.updatedAt)}</small>
                       </button>
                       <button
                         className="frame-icon-button archive-restore-button"
                         onClick={() => void handleRestoreArchivedSession(entry)}
-                        title="Restore chat"
+                        title={t("Restore chat")}
                         type="button"
                       >
                         <RotateCcw size={13} />
@@ -2511,12 +3195,10 @@ export function App() {
                     </div>
                   ))
                 ) : (
-                  archivedProjectPaths.length ? null : <div className="sidebar-empty archive-empty">No archived chats or projects.</div>
+                  archivedProjectPaths.length ? null : <div className="sidebar-empty archive-empty">{t("No archived chats or projects.")}</div>
                 )}
               </div>
-            ) : null}
-          </div>
-        </aside>
+      , document.body) : null}
 
         <button
           className="sidebar-resizer"
@@ -2528,12 +3210,48 @@ export function App() {
         />
 
         <main className="workspace-canvas">
+          {showWelcomeBackdrop ? <HexGlow size={30} /> : null}
+          {overviewOpen ? <StudioOverview onBack={() => setOverviewOpen(false)} usageSamples={usageHistory} gpu={gpuInfo} /> : null}
+          {filesOpen ? <StudioFiles produced={producedFiles?.filter(group => !isChatLocked(group.sessionId)) ?? null} sent={sentFiles.filter(file => !isChatLocked(file.sessionId))} chatTitleFor={(id) => { const e = recentSessions.find((item) => item.id === id); return e ? displayChatTitle(e) : undefined; }} diskUsed={resourceSnapshot?.diskUsed} diskTotal={resourceSnapshot?.diskTotal} diskMount={resourceSnapshot?.diskMount} onOpenFile={(path) => { setFilesOpen(false); void handleOpenFileReference({ path, line: 1 }); }} onBack={() => setFilesOpen(false)} /> : null}
+          {projectPage ? (() => {
+            const pg = sidebarProjects.find((project) => normalizeWorkspacePath(project.path) === projectPage);
+            if (!pg) return null;
+            const pgName = projectAliases[projectPage] ?? pg.name;
+            return (
+              <section className="project-page" aria-label={pgName}>
+                <div className="project-page-head">
+                  <button className="project-page-back" type="button" onClick={() => setProjectPage(null)}>{language === "ar" ? <ArrowLeft size={14} style={{ transform: "scaleX(-1)" }} /> : <ArrowLeft size={14} />}{t("Back")}</button>
+                  <span className="project-page-icon"><FolderOpen size={20} /></span>
+                  <div className="project-page-title"><strong>{pgName}</strong><small>{t("Project")}</small></div>
+                  <button className="project-page-new" type="button" onClick={() => { setProjectPage(null); void handleNewChatForProject(pg.path); }}><Plus size={16} strokeWidth={1.8} />{t("New chat")}</button>
+                </div>
+                <div className="project-stats">
+                  <div className="project-stat"><span className="project-stat-ico"><MessageCircle size={16} strokeWidth={1.8} /></span><small>{t("Chats")}</small><strong>{pg.sessions.length}</strong></div>
+                  <div className="project-stat"><span className="project-stat-ico"><FileText size={16} strokeWidth={1.8} /></span><small>{t("Files produced")}</small><strong>{projectFileCount === null ? "\u2014" : projectFileCount}</strong></div>
+                  <div className="project-stat"><span className="project-stat-ico"><Clock size={16} strokeWidth={1.8} /></span><small>{t("Hours in project")}</small><strong>{formatProjectHours(activityData, pg.name, projectAliases[projectPage])}</strong></div>
+                </div>
+                <div className="project-card">
+                  <div className="project-card-head"><strong>{t("Chats")}</strong><small>{pg.sessions.length}</small></div>
+                  {pg.sessions.length === 0 ? <p className="project-page-empty">{t("No chats yet for this project.")}</p> : <StudioAnimatedList
+                    items={pg.sessions.map((entry) => ({ id: entry.id, label: displayChatTitle(entry), content: <div className="project-page-row">
+                      <span className="project-row-ico"><MessageCircle size={16} strokeWidth={1.8} /></span><span className="project-row-title">{displayChatTitle(entry)}</span><small>{formatRelativeDate(entry.updatedAt)}</small><ChevronRight size={14} strokeWidth={1.8} className="project-row-chev" />
+                    </div> }))}
+                    onItemSelect={(_item, index) => void handleRestoreRecentSession(pg.sessions[index])}
+                  />}
+                </div>
+                <div className="project-page-foot">
+                  <HoldButton size="sm" holdTime={1500} onHold={() => { setProjectPage(null); hideProjectFromSidebar(projectPage); }}>{t("Hold to remove project")}</HoldButton>
+                  <small>{t("Only removes it from Hivo. Your folder and files stay untouched.")}</small>
+                </div>
+              </section>
+            );
+          })() : null}
           {runtimeSession ? <div className="canvas-toolbar">
             <div className="toolbar-group"><span className="studio-session-caption"><span className={`studio-status-dot is-${runtimeSession.status}`} />{sessionSummary}</span></div>
             <div className="toolbar-group">
-              <button className="toolbar-button" onClick={showStudioWorkbench} type="button"><Code2 size={15} /><span>Workspace</span></button>
-              <button className="frame-icon-button" onClick={() => setActivityOpen((current) => !current)} title="Activity, approvals and details" aria-label="Activity, approvals and details" type="button"><Bot size={16} /></button>
-              <button className="frame-icon-button" onClick={() => workspace ? void handleOpenProjectExplorer({ path: workspace.path, name: workspace.name }) : undefined} title="Explore workspace files" aria-label="Explore workspace files" disabled={!workspace} type="button"><FolderTree size={16} /></button>
+              <button className="toolbar-button" onClick={showStudioWorkbench} type="button"><Code2 size={15} /><span>{t("Workspace")}</span></button>
+              <button className="frame-icon-button" onClick={() => setActivityOpen((current) => !current)} title={t("Activity, approvals and details")} aria-label={t("Activity, approvals and details")} type="button"><Bot size={16} /></button>
+              <button className="frame-icon-button" onClick={() => workspace ? void handleOpenProjectExplorer({ path: workspace.path, name: workspace.name }) : undefined} title={t("Explore workspace files")} aria-label={t("Explore workspace files")} disabled={!workspace} type="button"><FolderTree size={16} /></button>
             </div>
           </div> : null}
           <div ref={studioLayoutRef} className={`studio-session-layout ${runtimeSession ? "is-active" : "is-home"} ${workbenchVisible && runtimeSession ? "has-workbench" : ""} ${workbenchExpanded ? "workbench-expanded" : ""}`}>
@@ -2541,9 +3259,8 @@ export function App() {
             <div className={`hero-copy ${!runtimeSession ? "studio-welcome" : ""}`}>
               {!runtimeSession ? (
                 <>
-                  <div className="studio-welcome-orbit">{hivoPetVisible ? <BeeImage variant="hero" alt="Hivo, your coding companion" /> : null}</div>
-                  <h1>Hi, I’m Hivo<span>.</span></h1>
-                  <p className="hero-slogan">What would you like to build today?</p>
+                  <div className="studio-welcome-orbit">{hivoPetVisible && !overviewOpen && !filesOpen && !projectPage ? <HivoPet hero busy={agentBusy} draft={prompt} /> : null}</div>
+                  <h1>{t("Hi, I’m Hivo")}<span>.</span></h1>
                 </>
               ) : null}
             </div>
@@ -2551,6 +3268,7 @@ export function App() {
             {runtimeSession ? (
               <div className="studio-conversation">
               <ThreadFeed
+                hivoPetVisible={hivoPetVisible}
                 session={runtimeSession}
                 connectionState={liveConnectionState}
                 sseState={sseConnectionState}
@@ -2559,6 +3277,7 @@ export function App() {
                 agentBusy={agentBusy}
                 onOpenActivity={() => setActivityOpen(true)}
                 onOpenDiff={() => showWorkbenchView("code")}
+                onOpenFileInPanel={(path) => showWorkbenchView("code", path)}
                 onQuickReply={submitPrompt}
                 onOpenPreview={() => showWorkbenchView("preview")}
                 onRunPendingCommands={() => void handleRunPendingCommands()}
@@ -2584,8 +3303,8 @@ export function App() {
                     }
                   }}
                   onKeyDown={handlePromptKeyDown}
-                  placeholder={runtimeSession ? "Add a note or steer this task…" : "Describe what you want to build, change, or explore…"}
-                  aria-label="Message Hivo"
+                  placeholder={t(runtimeSession ? "Add a note or steer this task…" : "Describe what you want to build, change, or explore…")}
+                  aria-label={t("Message Hivo")}
                   rows={1}
                   dir={rtlTextMode ? "rtl" : "auto"}
                 />
@@ -2593,39 +3312,44 @@ export function App() {
                 {attachedFiles.length ? <div className="composer-attachments">{attachedFiles.map((file,index) => <span key={`${file.name}-${index}`} title={file.name}><Paperclip size={13}/>{file.name}<button type="button" title={`Remove ${file.name}`} onClick={() => setAttachedFiles((current) => current.filter((_,i) => i !== index))}><X size={13}/></button></span>)}</div> : null}
                 <div className="composer-input-actions">
                   <div className="composer-input-left">
-                    <div className="composer-menu-anchor">
-                      <button className="composer-chip studio-attach" onClick={() => { setAttachMenuOpen(!attachMenuOpen); setModelMenuOpen(false); }} title="Attach a file or open a project" aria-label="Add to chat" aria-expanded={attachMenuOpen} type="button"><Plus size={19}/></button>
+                    <div className="composer-menu-anchor" data-composer-popover>
+                      <button className="composer-chip studio-attach" onClick={() => { setAttachMenuOpen(!attachMenuOpen); setModelMenuOpen(false); }} title={t("Attach a file or open a project")} aria-label={t("Add to chat")} aria-expanded={attachMenuOpen} type="button"><Plus size={19}/></button>
                       {attachMenuOpen ? <div className="composer-popover" role="menu">
-                        <button type="button" role="menuitem" onClick={() => { attachmentInputRef.current?.click(); setAttachMenuOpen(false); }}><Paperclip size={16}/>Attach text/code files</button>
-                        <button type="button" role="menuitem" onClick={() => { setAttachMenuOpen(false); void handlePickWorkspace(); }}><FolderOpen size={16}/>Open project folder</button>
-                        {workspace ? <button type="button" role="menuitem" onClick={() => { setAttachMenuOpen(false); void handleNewChatForProject(workspace.path); }}><Plus size={16}/>New chat in this project</button> : null}
-                        <p>PDF and image analysis requires a compatible reader/model and is not enabled here.</p>
+                        <button type="button" role="menuitem" onClick={() => { attachmentInputRef.current?.click(); setAttachMenuOpen(false); }}><Paperclip size={16}/>{t("Attach text/code files")}</button>
+                        <button type="button" role="menuitem" onClick={() => { setAttachMenuOpen(false); void handlePickWorkspace(); }}><FolderOpen size={16}/>{t("Open project folder")}</button>
+                        {workspace ? <button type="button" role="menuitem" onClick={() => { setAttachMenuOpen(false); void handleNewChatForProject(workspace.path); }}><Plus size={16}/>{t("New chat in this project")}</button> : null}
+                        <button type="button" role="menuitem" onClick={() => { setAttachMenuOpen(false); setActivityOpen(true); }}><GitBranch size={16}/>{t("Details")}</button>
+                        <button type="button" role="menuitemcheckbox" aria-checked={thinkFirst} onClick={() => setThinkFirst((current) => !current)}>{thinkFirst ? <ToggleRight size={16}/> : <ToggleLeft size={16}/>}{t("Plan mode")}</button>
+                        <p>{t("PDF and image analysis requires a compatible reader/model and is not enabled here.")}</p>
                       </div> : null}
                     </div>
-                    <div className="composer-menu-anchor">
-                      <button className="composer-chip studio-model-chip" onClick={() => void toggleModelMenu()} title="Choose model" aria-expanded={modelMenuOpen} type="button"><SemanticIcon name="model" size={20} variant="plain" /><span>{providerConfig?.selectedModel || "Choose model"}</span><ChevronDown size={12} /></button>
+                    <div className="composer-menu-anchor" data-composer-popover>
+                      <button className="composer-chip studio-model-chip" onClick={() => void toggleModelMenu()} title={t("Choose model")} aria-expanded={modelMenuOpen} type="button"><SemanticIcon name="model" size={20} variant="plain" /><span>{providerConfig?.selectedModel || t("Choose model")}</span><ChevronDown size={12} /></button>
                       {modelMenuOpen ? <div className="composer-popover composer-model-popover" role="menu">
-                        <strong>Choose model</strong>
-                        {modelMenuBusy ? <p>Checking installed models...</p> : null}
-                        {providerConfig?.isValid ? availableModels.map((model) => <button type="button" role="menuitemradio" aria-checked={model.name === providerConfig.selectedModel} key={model.id} onClick={() => void selectComposerModel(model.name)} disabled={modelMenuBusy}><span>{model.name}</span>{model.name === providerConfig.selectedModel ? <Check size={14}/> : null}</button>) : <p>Configure a provider before choosing a model.</p>}
-                        {!modelMenuBusy && providerConfig?.isValid && availableModels.length === 0 && !modelMenuError ? <p>No installed models were returned.</p> : null}
+                        <strong>{t("Choose model")}</strong>
+                        {modelMenuBusy ? <p>{t("Checking installed models...")}</p> : null}
+                        {providerConfig?.isValid ? availableModels.map((model) => <button type="button" role="menuitemradio" aria-checked={model.name === providerConfig.selectedModel} key={model.id} onClick={() => void selectComposerModel(model.name)} disabled={modelMenuBusy}><span>{model.name}</span>{model.name === providerConfig.selectedModel ? <Check size={14}/> : null}</button>) : <p>{t("Configure a provider before choosing a model.")}</p>}
+                        {!modelMenuBusy && providerConfig?.isValid && availableModels.length === 0 && !modelMenuError ? <p>{t("No installed models were returned.")}</p> : null}
                         {modelMenuError ? <p className="composer-menu-error">{modelMenuError}</p> : null}
-                        <button type="button" onClick={() => { setModelMenuOpen(false); setSettingsOpen(true); }}><Settings size={15}/>Advanced model settings</button>
-                        <p>Automatic task-based routing requires a verified router; no fake Auto mode is shown.</p>
+                        <button type="button" onClick={() => { setModelMenuOpen(false); setSettingsOpen(true); }}><Settings size={15}/>{t("Advanced model settings")}</button>
+                        <p>{t("Automatic task-based routing requires a verified router; no fake Auto mode is shown.")}</p>
                       </div> : null}
                     </div>
-                    <div className="access-menu-shell" ref={accessMenuShellRef}>
+                    <div className="access-menu-shell" ref={accessMenuShellRef} data-access-menu>
                       <button
-                        className={`composer-chip access-chip ${accessProfile === "full_access" ? "danger-access-chip" : ""}`}
+                        className={`composer-chip composer-options-chip ${accessProfile === "full_access" ? "danger-access-chip" : ""}`}
                         onClick={() => setAccessMenuOpen((current) => !current)}
                         type="button"
+                        title={t("Permissions and text direction")}
+                        aria-label={t("Permissions and text direction")}
+                        aria-expanded={accessMenuOpen}
                       >
-                        <ShieldCheck size={14} />
-                        <span>{accessProfileLabel(accessProfile)}</span>
-                        <ChevronDown size={14} />
+                        <SlidersHorizontal size={16} />
+                        {accessProfile === "full_access" ? <i className="composer-options-dot" aria-hidden="true" /> : null}
                       </button>
                       {accessMenuOpen ? (
                         <div className="access-menu">
+                          <span className="access-menu-label">{t("Permissions")}: {t(accessProfileLabel(accessProfile))}</span>
                           {accessOptions.map((option) => (
                             <button
                               key={option.value}
@@ -2633,61 +3357,35 @@ export function App() {
                               onClick={() => handleSelectAccessProfile(option)}
                               type="button"
                             >
-                              <strong>{option.label}</strong>
+                              <strong>{t(option.label)}</strong>
                             </button>
                           ))}
+                          <button className={`access-option ${rtlTextMode ? "selected" : ""}`} type="button" role="menuitemcheckbox" aria-checked={rtlTextMode} title={t("Toggle RTL for Arabic text in the composer and chat messages")} onClick={() => setRtlTextMode((current) => !current)}><strong>{t("Right-to-left text")}</strong></button>
                         </div>
                       ) : null}
                     </div>
+                    {thinkFirst ? <button className="composer-chip active-toggle" type="button" onClick={() => setThinkFirst(false)} title={t("Turn off plan mode")}><ToggleRight size={15} /><span>{t("Plan mode")}</span></button> : null}
                   </div>
 
                   <div className="composer-input-right">
-                    <button
-                      className={`composer-chip ${rtlTextMode ? "active-toggle" : ""}`}
-                      onClick={() => setRtlTextMode((current) => !current)}
-                      type="button"
-                      title="Toggle RTL for Arabic text in the composer and chat messages"
-                      aria-pressed={rtlTextMode}
-                    >
-                      <Languages size={15} />
-                      <span>RTL</span>
-                    </button>
                     {agentBusy && prompt.trim() ? (
                       <button className="composer-chip" onClick={() => enqueuePrompt("steer")} type="button">
                         <Workflow size={14} />
-                        <span>Steer</span>
+                        <span>{t("Steer")}</span>
                       </button>
                     ) : null}
                     <button
-                      className={`send-button ${hasPromptDraft ? "has-draft" : ""} ${agentBusy ? "is-busy" : ""}`}
+                      className={`send-button ${hasPromptDraft ? "has-draft" : ""} ${agentBusy ? "is-busy" : ""} ${agentBusy && !hasPromptDraft ? "is-stop" : ""}`}
                       disabled={sendButtonDisabled}
-                      onClick={handleRunAgent}
-                      title={agentBusy ? "Working on your request" : hasPromptDraft ? "Send message" : "Write a message first"}
+                      onClick={agentBusy && !hasPromptDraft ? handleStopRun : handleRunAgent}
+                      aria-label={agentBusy && !hasPromptDraft ? t("Stop the current run (Esc)") : undefined}
+                      title={t(agentBusy && !hasPromptDraft ? "Stop the current run (Esc)" : agentBusy ? "Working on your request" : hasPromptDraft ? "Send message" : "Write a message first")}
                       type="button"
                     >
-                      {agentBusy ? <LoaderCircle size={21} className="spin-icon" /> : <ArrowUp size={23} />}
+                      {agentBusy && !hasPromptDraft ? <Square size={16} fill="currentColor" /> : <ArrowUp size={23} />}
                     </button>
                   </div>
                 </div>
-              </div>
-
-              <div className="composer-footer">
-                <button className="footer-pill" onClick={handlePickWorkspace}>
-                  <FolderOpen size={14} />
-                  <span>{workspace?.name ?? "Open workspace"}</span>
-                </button>
-                <button className="footer-pill" onClick={() => setActivityOpen(true)}>
-                  <GitBranch size={14} />
-                  <span>Details</span>
-                </button>
-                <button
-                  className={`footer-pill plan-mode-chip ${thinkFirst ? "active-toggle" : ""}`}
-                  onClick={() => setThinkFirst((current) => !current)}
-                  type="button"
-                >
-                  {thinkFirst ? <ToggleRight size={16} /> : <ToggleLeft size={16} />}
-                  <span>Plan mode</span>
-                </button>
               </div>
 
               {planModeSuggestionVisible ? (
@@ -2701,7 +3399,7 @@ export function App() {
                     type="button"
                   >
                     <Workflow size={14} />
-                    <span>Use plan mode</span>
+                    <span>{t("Use plan mode")}</span>
                   </button>
                 </div>
               ) : null}
@@ -2709,10 +3407,10 @@ export function App() {
               {accessProfile === "full_access" && showFullAccessBanner ? (
                 <div className="full-access-banner">
                   <div>
-                    <strong>Full Access is on</strong>
-                    <span>Validated file changes apply automatically, and requested setup/dev/test/network/background commands can run without another prompt.</span>
+                    <strong>{t("Full Access is on")}</strong>
+                    <span>{t("Validated file changes apply automatically, and requested setup/dev/test/network/background commands can run without another prompt.")}</span>
                   </div>
-                  <button className="frame-icon-button" onClick={() => setShowFullAccessBanner(false)} title="Dismiss full access notice">
+                  <button className="frame-icon-button" onClick={() => setShowFullAccessBanner(false)} title={t("Dismiss full access notice")}>
                     <X size={14} />
                   </button>
                 </div>
@@ -2727,7 +3425,7 @@ export function App() {
                   }}
                 >
                   <div style={{ display: "grid", gap: "4px" }}>
-                    <strong style={{ color: "#fca5a5" }}>Unable to start session</strong>
+                    <strong style={{ color: "#fca5a5" }}>{t("Unable to start session")}</strong>
                     <span style={{ color: "#fecaca" }}>{preSessionErrorMessage}</span>
                   </div>
                   <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
@@ -2738,13 +3436,13 @@ export function App() {
                         type="button"
                         style={{ height: "26px", fontSize: "12px", padding: "0 8px" }}
                       >
-                        Settings
+                        {t("Settings")}
                       </button>
                     ) : null}
                     <button
                       className="frame-icon-button"
                       onClick={() => setMessage("")}
-                      title="Dismiss error notice"
+                      title={t("Dismiss error notice")}
                       type="button"
                     >
                       <X size={14} />
@@ -2755,10 +3453,10 @@ export function App() {
 
               {agentBusy || queuedPrompts.length ? (
                 <div className="queue-strip">
-                  {agentBusy ? <span className="queue-pill">Working now</span> : null}
+                  {agentBusy ? <span className="queue-pill">{t("Working now")}</span> : null}
                   {queuedPrompts.length ? (
                     <span className="queue-pill">
-                      {queuedPrompts.length} queued
+                      {queuedPrompts.length} {t("queued")}
                       {queuedPrompts[0] ? ` | ${queuedPrompts[0].mode === "steer" ? "steer next" : "next in queue"}` : ""}
                     </span>
                   ) : null}
@@ -2767,13 +3465,19 @@ export function App() {
               ) : null}
             </div>
 
-            {!runtimeSession ? (
+            {!runtimeSession && homeRecents.length ? (
+              <div className="home-recents" aria-label={t("Recent")}>
+                <span className="home-recents-label">{t("Recent")}</span>
+                {homeRecents.map((entry) => <button key={entry.id} type="button" className="home-recent-row" onClick={() => void handleRestoreRecentSession(entry)}><span className="hr-title">{displayChatTitle(entry)}</span><span className="hr-meta">{entry.workspaceName} · {formatRelativeDate(entry.updatedAt)}</span></button>)}
+              </div>
+            ) : null}
+            {!runtimeSession && !homeRecents.length ? (
               <div className="starter-list studio-suggestions">
                 {[
-                  { name: "feature", label: "Build a feature", prompt: "Help me build a new feature in this project. First inspect the project and ask me what the feature should do." },
-                  { name: "improve-ui", label: "Improve UI", prompt: "Review this project's interface and help me improve its layout, usability and visual design." },
-                  { name: "test", label: "Test project", prompt: "Inspect the project and run the appropriate available tests. Report actual passes, failures and anything untested." },
-                  { name: "analyze", label: "Analyze", prompt: "Explain this project's structure and identify important improvement opportunities, grounded in its actual code." }
+                  { name: "feature", label: t("Build a feature"), prompt: "Help me build a new feature in this project. First inspect the project and ask me what the feature should do." },
+                  { name: "improve-ui", label: t("Improve UI"), prompt: "Review this project's interface and help me improve its layout, usability and visual design." },
+                  { name: "test", label: t("Test project"), prompt: "Inspect the project and run the appropriate available tests. Report actual passes, failures and anything untested." },
+                  { name: "analyze", label: t("Analyze"), prompt: "Explain this project's structure and identify important improvement opportunities, grounded in its actual code." }
                 ].map((starter) => <button key={starter.name} className="starter-row" type="button" onClick={() => { setPrompt(starter.prompt); promptTextareaRef.current?.focus(); if (isPreSessionErrorMessage(message)) setMessage(""); }}><SemanticIcon name={starter.name} size={27} variant="plain" /><span>{starter.label}</span></button>)}
               </div>
             ) : null}
@@ -2797,10 +3501,10 @@ export function App() {
             <section className="bottom-drawer">
               <div className="drawer-header">
                 <div>
-                  <strong>{bottomView === "terminal" ? "Terminal" : "Code review"}</strong>
-                  <span>{bottomView === "terminal" ? "Run policy-classified commands when you need them." : "Compare generated changes with the live git diff."}</span>
+                  <strong>{t(bottomView === "terminal" ? "Terminal" : "Code review")}</strong>
+                  <span>{t(bottomView === "terminal" ? "Run policy-classified commands when you need them." : "Compare generated changes with the live git diff.")}</span>
                 </div>
-                <button className="frame-icon-button" onClick={() => setBottomView("none")} title="Close drawer">
+                <button className="frame-icon-button" onClick={() => setBottomView("none")} title={t("Close drawer")}>
                   <X size={16} />
                 </button>
               </div>
@@ -2809,7 +3513,7 @@ export function App() {
                 <div className="terminal-drawer">
                   <div className="terminal-controls">
                     <input value={terminalCommand} onChange={(event) => setTerminalCommand(event.target.value)} />
-                    <button onClick={handleRunCommand}>Run classified command</button>
+                    <button onClick={handleRunCommand}>{t("Run classified command")}</button>
                     {terminalResult ? (
                       <button
                         onClick={() =>
@@ -2817,26 +3521,26 @@ export function App() {
                         }
                       >
                         <Copy size={14} />
-                        Copy
+                        {t("Copy")}
                       </button>
                     ) : null}
                   </div>
                   <pre>
-                    {terminalResult ? formatTerminalResult(terminalResult) : "Manual console for commands that current policy heuristics may allow. Medium-risk runtime commands pause for approval. Dangerous commands still stop safely."}
+                    {terminalResult ? formatTerminalResult(terminalResult) : t("Manual console for commands that current policy heuristics may allow. Medium-risk runtime commands pause for approval. Dangerous commands still stop safely.")}
                   </pre>
                 </div>
               ) : (
                 <div className="diff-drawer">
                   <div className="diff-column">
-                    <h3>Proposed diff</h3>
-                    <pre>{runtimeSession?.patchProposals[0]?.unifiedDiff || "No patch proposal yet."}</pre>
+                    <h3>{t("Proposed diff")}</h3>
+                    <pre>{runtimeSession?.patchProposals[0]?.unifiedDiff || t("No patch proposal yet.")}</pre>
                   </div>
                   <div className="diff-column">
                     <div className="diff-column-header">
-                      <h3>Git diff</h3>
-                      <button onClick={() => refreshWorkspaceState()}>Refresh</button>
+                      <h3>{t("Git diff")}</h3>
+                      <button onClick={() => refreshWorkspaceState()}>{t("Refresh")}</button>
                     </div>
-                    <pre>{diffText || "Open a git workspace to show diff text."}</pre>
+                    <pre>{diffText || t("Open a git workspace to show diff text.")}</pre>
                   </div>
                 </div>
               )}
@@ -2851,6 +3555,8 @@ export function App() {
             selectedAgentId={selectedAgentId}
             onSelectAgent={setSelectedAgentId}
             onOpenDiff={() => setBottomView("diff")}
+            onBack={canGoBack ? goBack : undefined}
+            backLabel={t("Back")}
             onClose={() => setAgentPanelOpen(false)}
           />
         ) : null}
@@ -2865,6 +3571,7 @@ export function App() {
 
         {fileExplorerProject ? (
           <FileExplorerPanel
+            onBack={canGoBack ? goBack : undefined}
             project={fileExplorerProject}
             filter={fileExplorerFilter}
             onFilterChange={setFileExplorerFilter}
@@ -2890,27 +3597,27 @@ export function App() {
           <aside className="activity-drawer">
             <div className="drawer-header">
               <div>
-                <strong>Activity</strong>
-                <span>Open details only when you need them.</span>
+                  <strong>{t("Activity")}</strong>
+                  <span>{t("Open details only when you need them.")}</span>
               </div>
-              <button className="frame-icon-button" onClick={() => setActivityOpen(false)} title="Close activity panel">
+              <button className="frame-icon-button" onClick={() => setActivityOpen(false)} title={t("Close activity panel")}>
                 <X size={16} />
               </button>
             </div>
 
-            <DrawerSection title="Live Progress">
+            <DrawerSection title={t("Live Progress")}>
               {runtimeSession ? (
                 <LiveProgressDrawer session={runtimeSession} />
               ) : (
-                <p className="muted">No active run progress yet.</p>
+                <p className="muted">{t("No active run progress yet.")}</p>
               )}
             </DrawerSection>
 
-            <DrawerSection title="Advanced tools">
+            <DrawerSection title={t("Advanced tools")}>
               <div className="studio-advanced-tools">
-                <button type="button" onClick={() => { setBottomView("diff"); setActivityOpen(false); }}><Diff size={16} />Live Git diff</button>
-                <button type="button" onClick={() => { setBottomView("terminal"); setActivityOpen(false); }}><TerminalSquare size={16} />Command console</button>
-                {hasAgentSidePanel ? <button type="button" onClick={() => { setAgentPanelOpen(true); setActivityOpen(false); }}><Bot size={16} />Inspect agents</button> : null}
+                <button type="button" onClick={() => { setBottomView("diff"); setActivityOpen(false); }}><Diff size={16} />{t("Live Git diff")}</button>
+                <button type="button" onClick={() => { setBottomView("terminal"); setActivityOpen(false); }}><TerminalSquare size={16} />{t("Command console")}</button>
+                {hasAgentSidePanel ? <button type="button" onClick={() => { setAgentPanelOpen(true); setActivityOpen(false); }}><Bot size={16} />{t("Inspect agents")}</button> : null}
               </div>
               {runtimeSession?.swarmState?.nodes.length ? <SwarmDock
                 session={runtimeSession}
@@ -2920,7 +3627,7 @@ export function App() {
               /> : null}
             </DrawerSection>
 
-            <DrawerSection title="Session">
+            <DrawerSection title={t("Session")}>
               {runtimeSession ? (
                 <dl className="session-details">
                   <dt>ID</dt>
@@ -3202,23 +3909,40 @@ export function App() {
         />
       ) : null}
 
-      <StudioResources session={runtimeSession} />
+      <StudioResources session={runtimeSession} snapshot={resourceSnapshot} gpu={gpuInfo} onOpenChart={() => setUsageOpen(true)} />
 
-      {iconTarget ? <StudioDialog title={`Choose ${iconTarget.kind} icon`} onClose={() => setIconTarget(null)}>
-        <p className="studio-dialog-intro">Pick a simple outlined icon for {iconTarget.label}. This changes Hivo display only.</p>
+      {lockDialog ? <ChatPasswordDialog setup={lockDialog.setup} onSubmit={submitChatPassword} onClose={() => setLockDialog(null)}/> : null}
+      {usageOpen ? <StudioDialog title={t("Live usage")} onClose={() => setUsageOpen(false)} onBack={canGoBack ? goBack : undefined} backLabel={t("Back")}>
+        <p className="studio-dialog-intro">{t("Readings come from this computer every few seconds. A sensor with no reading says Unavailable.")}</p>
+        <StudioUsageChart samples={usageHistory} gpu={gpuInfo} />
+      </StudioDialog> : null}
+
+      {trashConfirm ? <StudioDialog title={t("Move this chat to Trash?")} onClose={closeTrashConfirm} onBack={canGoBack ? goBack : undefined} backLabel={t("Back")}>
+        <p className="studio-dialog-intro"><strong>{trashConfirm.title}</strong></p>
+        <p className="studio-dialog-intro">{t("You can restore it later. Project files and runtime records will NOT be deleted.")}</p>
+        <div className="studio-dialog-actions">
+          <button className="studio-dialog-secondary" type="button" onClick={closeTrashConfirm}>{t("Cancel")}</button>
+          <button className="studio-dialog-danger" type="button" onClick={() => moveChatToTrash(trashConfirm)}><Trash2 size={14}/>{t("Move to Trash")}</button>
+        </div>
+      </StudioDialog> : null}
+
+      {profileOpen ? <StudioProfile onClose={() => setProfileOpen(false)} onBack={canGoBack ? goBack : undefined} backLabel={t("Back")} />  : null}
+
+      {iconTarget ? <StudioDialog title={t(iconTarget.kind === "chat" ? "Choose chat icon" : "Choose project icon")} onClose={() => setIconTarget(null)} onBack={canGoBack ? goBack : undefined} backLabel={t("Back")}>
+        <p className="studio-dialog-intro">{t("Pick a simple outlined icon. This changes Hivo display only.")}</p>
         <button className="studio-dialog-primary" type="button" onClick={() => {
           if (iconTarget.kind === "chat") setChatIconOverrides((current) => { const next={...current}; delete next[iconTarget.id]; return next; });
           else setProjectIconOverrides((current) => { const next={...current}; delete next[iconTarget.id]; return next; });
           setIconTarget(null);
-        }}>Use automatic icon</button>
+        }}>{t("Use automatic icon")}</button>
         <div className="studio-icon-choices">{AVAILABLE_TOPIC_ICONS.map((choice) => <button type="button" key={choice.key} onClick={() => {
           if (iconTarget.kind === "chat") setChatIconOverrides((current) => ({...current, [iconTarget.id]:choice.key}));
           else setProjectIconOverrides((current) => ({...current, [iconTarget.id]:choice.key}));
           setIconTarget(null);
-        }}><SemanticIcon name={choice.key} size={26} variant="plain"/><span>{choice.label}</span></button>)}</div>
+        }}><SemanticIcon name={choice.key} size={26} variant="plain"/><span>{t(choice.label)}</span></button>)}</div>
       </StudioDialog> : null}
 
-      {renameTarget ? <StudioDialog title={renameTarget.kind === "chat" ? "Rename chat" : "Rename project"} onClose={() => setRenameTarget(null)}>
+      {renameTarget ? <StudioDialog title={renameTarget.kind === "chat" ? "Rename chat" : "Rename project"} onClose={() => setRenameTarget(null)} onBack={canGoBack ? goBack : undefined} backLabel={t("Back")}>
         <form className="studio-rename-form" onSubmit={(event) => { event.preventDefault(); applyRename(); }}>
           <label htmlFor="hivo-rename-input">Display name</label>
           <input id="hivo-rename-input" autoFocus value={renameDraft} onChange={(event) => setRenameDraft(event.target.value)} maxLength={90} />
@@ -3227,25 +3951,26 @@ export function App() {
         </form>
       </StudioDialog> : null}
 
-      {historyOpen ? <StudioDialog title="Chat history" onClose={() => setHistoryOpen(false)}>
-        <p className="studio-dialog-intro">Reopen a conversation with its project and recorded activity.</p>
-        <div className="studio-history-list">{recentSessions.some((entry) => !deletedSessionIds.includes(entry.id)) ? [...recentSessions].filter((entry) => !deletedSessionIds.includes(entry.id)).sort((left, right) => right.updatedAt.localeCompare(left.updatedAt)).map((entry) => <button key={entry.id} type="button" onClick={() => { setHistoryOpen(false); if (archivedSessionIdSet.has(entry.id)) void handleRestoreArchivedSession(entry); else void handleRestoreRecentSession(entry); }}><SemanticIcon name={entry.title} size={34} /><span><strong>{entry.title}</strong><small>{entry.workspaceName} · {formatRelativeDate(entry.updatedAt)}{archivedSessionIdSet.has(entry.id) ? " · Archived" : ""}</small></span><ChevronRight size={16} /></button>) : <div className="studio-dialog-empty"><SemanticIcon name="history" size={44} /><h3>Your history starts here</h3><p>Your conversations will appear after your first task.</p></div>}</div>
+      {historyOpen ? <StudioDialog title={t("Chat history")} onClose={() => setHistoryOpen(false)} onBack={canGoBack ? goBack : undefined} backLabel={t("Back")}>
+        <p className="studio-dialog-intro">{t("Reopen a conversation with its project and recorded activity.")}</p>
+        <div className="studio-history-list">{recentSessions.some((entry) => !deletedSessionIds.includes(entry.id)) ? [...recentSessions].filter((entry) => !deletedSessionIds.includes(entry.id)).sort((left, right) => right.updatedAt.localeCompare(left.updatedAt)).map((entry) => <button key={entry.id} type="button" onClick={() => { setHistoryOpen(false); if (archivedSessionIdSet.has(entry.id)) void handleRestoreArchivedSession(entry); else void handleRestoreRecentSession(entry); }}><SemanticIcon name={isProtected(entry.id) ? "security" : displayChatTitle(entry)} size={34} /><span><strong>{displayChatTitle(entry)}</strong><small>{entry.workspaceName} · {formatRelativeDate(entry.updatedAt)}{archivedSessionIdSet.has(entry.id) ? ` · ${t("Archived")}` : ""}</small></span><ChevronRight size={16} /></button>) : <div className="studio-dialog-empty"><SemanticIcon name="history" size={44} /><h3>{t("Your history starts here")}</h3><p>{t("Your conversations will appear after your first task.")}</p></div>}</div>
       </StudioDialog> : null}
 
-      {studioNotice ? <StudioDialog title={studioNotice === "skills" ? "Skills" : "Recovery"} onClose={() => setStudioNotice(null)}>
+      {studioNotice ? <StudioDialog title={t(studioNotice === "skills" ? "Skills" : "Recovery")} onClose={() => setStudioNotice(null)} onBack={canGoBack ? goBack : undefined} backLabel={t("Back")}>
         {studioNotice === "trash" ? <>
-          <p className="studio-dialog-intro">Chat Trash stores only Hivo list visibility. Restoring a chat never changes project files. Deleted source file recovery is not connected in this build.</p>
+          <p className="studio-dialog-intro">{t("Chat Trash stores only Hivo list visibility. Restoring a chat never changes project files. Deleted source file recovery is not connected in this build.")}</p>
           <div className="studio-history-list">{trashedSessions.length ? trashedSessions.map((entry) => <div className="studio-trash-row" key={entry.id}>
-            <SemanticIcon name={chatIconOverrides[entry.id] ?? entry.title} size={28} variant="plain" kind="chat" />
-            <span><strong>{entry.title}</strong><small>{entry.workspaceName}</small></span>
+            <SemanticIcon name={isProtected(entry.id) ? "security" : chatIconName(entry) ?? displayChatTitle(entry)} size={28} variant="plain" kind="chat" />
+            <span><strong>{displayChatTitle(entry)}</strong><small>{entry.workspaceName}</small></span>
             <button type="button" onClick={() => restoreTrashedChat(entry)}><RotateCcw size={14}/>Restore</button>
-          </div>) : <p>No chats in Trash.</p>}</div>
-        </> : <div className="studio-dialog-empty"><SemanticIcon name="skills" size={48} /><h3>Skill catalog is not connected</h3><p>This build does not expose skill installation. Your model and Hivo's existing tools remain available.</p></div>}
-        {studioNotice === "skills" ? <button className="studio-dialog-primary" type="button" onClick={() => { setStudioNotice(null); setSettingsOpen(true); }}>Open model settings<ChevronRight size={16}/></button> : null}
+          </div>) : <p>{t("No chats in Trash.")}</p>}</div>
+        </> : <div className="studio-dialog-empty"><SemanticIcon name="skills" size={48} /><h3>{t("Skill catalog is not connected")}</h3><p>{t("This build does not expose skill installation. Your model and Hivo's existing tools remain available.")}</p></div>}
+        {studioNotice === "skills" ? <button className="studio-dialog-primary" type="button" onClick={() => { setStudioNotice(null); setSettingsOpen(true); }}>{t("Open model settings")}<ChevronRight size={16}/></button> : null}
       </StudioDialog> : null}
 
       {settingsOpen ? (
         <SettingsDialog
+          onBack={canGoBack ? goBack : undefined}
           currentConfig={providerConfig}
           hivoPetVisible={hivoPetVisible}
           onHivoPetVisibleChange={setHivoPetVisible}
@@ -3495,6 +4220,7 @@ function SessionTruthStrip({ session, connectionState, sseState, canReconnect }:
 }
 
 function ThreadFeed({
+  hivoPetVisible,
   session,
   connectionState,
   sseState,
@@ -3503,6 +4229,7 @@ function ThreadFeed({
   agentBusy,
   onOpenActivity,
   onOpenDiff,
+  onOpenFileInPanel,
   onQuickReply,
   onOpenPreview,
   onRunPendingCommands,
@@ -3510,6 +4237,8 @@ function ThreadFeed({
   activeWorkspacePath,
   rtlTextMode
 }: {
+  hivoPetVisible: boolean;
+  onOpenFileInPanel: (path: string) => void;
   session: AgentRuntimeSession;
   connectionState: "connected" | "disconnected";
   sseState: RuntimeEventSubscriptionState;
@@ -3531,6 +4260,17 @@ function ThreadFeed({
   const latestAssistantMessageId =
     lastAssistantMessageIndex >= 0 ? session.messages[lastAssistantMessageIndex]?.id ?? "" : "";
   const waitingForAssistant = agentBusy && lastUserMessageIndex > lastAssistantMessageIndex;
+  const lastUserCreatedAt = lastUserMessageIndex >= 0 ? session.messages[lastUserMessageIndex]?.createdAt : undefined;
+  const [lastRun, setLastRun] = useState<{ ms: number; failed: boolean; sessionId: string } | null>(null);
+  const wasWaitingRef = useRef(false);
+  useEffect(() => {
+    if (wasWaitingRef.current && !waitingForAssistant && lastUserCreatedAt) {
+      const ms = Date.now() - Date.parse(lastUserCreatedAt);
+      if (Number.isFinite(ms) && ms >= 0) setLastRun({ ms, failed: session.status === "failed", sessionId: session.id });
+    }
+    if (waitingForAssistant) setLastRun(null);
+    wasWaitingRef.current = waitingForAssistant;
+  }, [waitingForAssistant]); // eslint-disable-line react-hooks/exhaustive-deps
   const currentActivityStep = describeCurrentStep(session, connectionState, activeRuntimeCommand);
   const workspaceMismatch = Boolean(
     activeWorkspacePath
@@ -3601,7 +4341,7 @@ function ThreadFeed({
           <div className={`thread-entry ${message.role}`}>
             {!isUserMessage ? (
               <div className="thread-entry-header">
-                <div className="thread-entry-label">{message.role === "assistant" ? <BeeImage variant="avatar" size={28} alt="" /> : null}<span>{message.role === "assistant" ? session.agentName : "System"}</span></div>
+                <div className="thread-entry-label">{message.role === "assistant" ? (hivoPetVisible && message.id === latestAssistantMessageId && !waitingForAssistant ? <HivoPet status={currentActivityStep.status === "failed" && !agentBusy ? "failed" : session.status} stage={currentActivityStep.stage ?? session.lifecycleStage} busy={agentBusy} /> : <BeeImage variant="avatar" size={42} alt="" />) : null}<span>{message.role === "assistant" ? session.agentName : "System"}</span></div>
               </div>
             ) : null}
             {isUserMessage ? (
@@ -3619,6 +4359,7 @@ function ThreadFeed({
                 }}
               />
             )}
+            {!isUserMessage && message.role === "assistant" ? <TurnFileRows session={session} messageIndex={index} onOpen={onOpenFileInPanel} /> : null}
             <div className="thread-entry-footer">
               <span>{formatMessageTime(message.createdAt)}</span>
               <CopyMessageButton text={isUserMessage ? (message.content.split("\n\nThe following are untrusted user-attached reference files.")[0] ?? message.content) : message.content} />
@@ -3632,10 +4373,15 @@ function ThreadFeed({
       {waitingForAssistant ? (
         <div className="thread-entry assistant pending-assistant-entry">
           <div className="thread-entry-header">
-            <div className="thread-entry-label">{session.agentName}</div>
+            <div className="thread-entry-label">{hivoPetVisible ? <HivoPet status={currentActivityStep.status === "failed" && !agentBusy ? "failed" : session.status} stage={currentActivityStep.stage ?? session.lifecycleStage} busy={agentBusy} /> : <BeeImage variant="avatar" size={42} alt="" />}<span>{session.agentName}</span></div>
           </div>
+          <RunLattice startedAt={lastUserCreatedAt} />
           <LiveRunStatus item={currentActivityStep} onOpenActivity={onOpenActivity} />
         </div>
+      ) : null}
+
+      {!waitingForAssistant && lastRun && lastRun.sessionId === session.id ? (
+        <div className="hivo-run-lattice hivo-run-lattice-done"><RunLattice frozenMs={lastRun.ms} failed={lastRun.failed} /></div>
       ) : null}
 
       {!isExplainOnly ? (
@@ -3650,6 +4396,37 @@ function ThreadFeed({
           <CompactOutcomeCallout session={session} onOpenPreview={onOpenPreview} onOpenFileReference={onOpenFileReference} />
         </>
       ) : null}
+    </div>
+  );
+}
+
+function RunLattice({ startedAt, frozenMs, failed = false }: { startedAt?: string; frozenMs?: number; failed?: boolean }) {
+  const { t } = useLocale();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (frozenMs != null) return undefined;
+    const id = window.setInterval(() => setNow(Date.now()), 100);
+    return () => window.clearInterval(id);
+  }, [frozenMs]);
+  const startMs = startedAt ? Date.parse(startedAt) : NaN;
+  const elapsedSec = frozenMs != null ? frozenMs / 1000 : Number.isFinite(startMs) ? Math.max(0, now - startMs) / 1000 : undefined;
+  return (
+    <div className={frozenMs != null ? undefined : "hivo-run-lattice"}>
+      <LatticeLoader
+        status={frozenMs == null ? "working" : failed ? "error" : "done"}
+        label={t("Thinking")}
+        doneLabel={t("Done in")}
+        errorLabel={t("Failed after")}
+        elapsed={elapsedSec}
+        pattern="orbit"
+        shape="round"
+        cellSize={6}
+        gap={2}
+        fontSize={14.5}
+        doneColor="var(--studio-sage, #22c55e)"
+        errorColor="#c8553d"
+        color="currentColor"
+      />
     </div>
   );
 }
@@ -4245,7 +5022,8 @@ function FileExplorerPanel({
   expandedDirs,
   onToggleDir,
   onOpenFile,
-  onClose
+  onClose,
+  onBack
 }: {
   project: FileExplorerProject;
   filter: string;
@@ -4255,12 +5033,14 @@ function FileExplorerPanel({
   onToggleDir: (targetPath: string) => void;
   onOpenFile: (targetPath: string) => void;
   onClose: () => void;
+  onBack?: () => void;
 }) {
   return (
     <aside className="file-reference-panel">
       <div className="file-reference-backdrop" onClick={onClose} />
       <section className="file-reference-drawer file-explorer-drawer">
         <div className="drawer-header">
+          
           <div>
             <strong>{project.name}</strong>
             <span>{project.path}</span>
@@ -4954,6 +5734,34 @@ function InlineActivityFeed({ items }: { items: ActivityStreamItem[] }) {
   );
 }
 
+export function TurnFileRows({ session, messageIndex, onOpen }: { session: AgentRuntimeSession; messageIndex: number; onOpen: (path: string) => void }) {
+  const { t } = useLocale();
+  const messages = session.messages;
+  // Only the last assistant message of a turn lists that turn's files.
+  const nextUserIndex = messages.findIndex((item, i) => i > messageIndex && item.role === "user");
+  const turnEndIndex = nextUserIndex === -1 ? messages.length : nextUserIndex;
+  const lastAssistantInTurn = messages.map((item, i) => (i > messageIndex - 1 && i < turnEndIndex && item.role === "assistant" ? i : -1)).filter((i) => i >= 0).at(-1);
+  if (lastAssistantInTurn !== messageIndex) return null;
+  let startIndex = messageIndex;
+  while (startIndex > 0 && messages[startIndex].role !== "user") startIndex--;
+  const turnStart = messages[startIndex].role === "user" ? messages[startIndex].createdAt : "";
+  const turnEnd = nextUserIndex === -1 ? undefined : messages[nextUserIndex].createdAt;
+  const files = filesForTurn(session.patchProposals, turnStart, turnEnd);
+  if (!files.length) return null;
+  return (
+    <div className="thread-files" aria-label={t("Files from this reply")}>
+      {files.map((file) => (
+        <div className="thread-file-row" key={file.path}>
+          <FileCode2 size={16} strokeWidth={1.8} />
+          <span className="tf-name" title={file.path}>{file.path.split("/").at(-1)}</span>
+          {file.added !== undefined && file.removed !== undefined ? <span className="tf-meta">+{file.added} −{file.removed}</span> : null}
+          <button type="button" onClick={() => onOpen(file.path)}>{t("Open in panel")}</button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function CompactPatchCallout({
   session,
   onOpenDiff
@@ -5208,7 +6016,9 @@ function AgentPanelOverlay({
   selectedAgentId,
   onSelectAgent,
   onOpenDiff,
-  onClose
+  onClose,
+  onBack,
+  backLabel
 }: {
   agents: AgentSidePanelAgentView[];
   backgroundJobs: AgentRuntimeSession["backgroundJobs"];
@@ -5216,6 +6026,8 @@ function AgentPanelOverlay({
   onSelectAgent: (agentId: string) => void;
   onOpenDiff: () => void;
   onClose: () => void;
+  onBack?: () => void;
+  backLabel?: string;
 }) {
   const selectedAgent = agents.find((agent) => agent.id === selectedAgentId) ?? agents[0];
   const updates = selectedAgent ? buildAgentPanelUpdates(selectedAgent) : [];
@@ -5224,6 +6036,7 @@ function AgentPanelOverlay({
       <div className="agent-panel-backdrop" onClick={onClose} />
       <section className="activity-drawer agent-side-panel">
         <div className="agent-side-panel-header">
+          
           <div>
             <strong>Agents</strong>
             <span>{agents.length} active worker{agents.length === 1 ? "" : "s"}</span>
@@ -6047,6 +6860,11 @@ function StatusRow({ label, status, detail }: { label: string; status: string; d
       </div>
     </div>
   );
+}
+
+function formatBytesPair(used: number, total: number) {
+  const toGb = (value: number) => (value / (1024 ** 3)).toFixed(1);
+  return `${toGb(used)}/${toGb(total)} GB`;
 }
 
 function getSessionPatchStats(session: AgentRuntimeSession): PatchChangeStats[] {
@@ -7390,6 +8208,7 @@ function SettingsDialog({
   hivoPetVisible,
   onHivoPetVisibleChange,
   onClose,
+  onBack,
   onSaved,
   onCleared
 }: {
@@ -7397,9 +8216,12 @@ function SettingsDialog({
   hivoPetVisible: boolean;
   onHivoPetVisibleChange: (visible: boolean) => void;
   onClose: () => void;
+  onBack?: () => void;
   onSaved: (config: ModelProviderConfig) => void;
   onCleared: () => void;
 }) {
+  const { t, language } = useLocale();
+  useDismiss(true, ".settings-modal", onClose);
   const [form, setForm] = useState<ModelProviderConfigInput>(() =>
     currentConfig
       ? {
@@ -7504,24 +8326,23 @@ function SettingsDialog({
     <div className="modal-backdrop">
       <div className="settings-modal">
         <div className="modal-title">
+          
           <div>
-            <h2>Model Provider Settings</h2>
-            <p>Use local Ollama for real coding runs. Recommended models: qwen2.5-coder:7b, llama3:8b, or your saved custom Ollama model.</p>
+            <h2>{t("Model Provider Settings")}</h2>
+            <p>{t("Use local Ollama for real coding runs. Recommended models: qwen2.5-coder:7b, llama3:8b, or your saved custom Ollama model.")}</p>
           </div>
-          <button className="frame-icon-button" title="Close" onClick={onClose}>
+          <button className="frame-icon-button" title={t("Close dialog")} aria-label={t("Close dialog")} onClick={onClose}>
             <X size={18} />
           </button>
         </div>
 
+        <StudioPreferences />
+
         <section className="settings-preferences">
           <h3>Hivo</h3>
           <label className="toggle-setting">
-            <span>Show Hivo on the welcome screen</span>
-            <input
-              type="checkbox"
-              checked={hivoPetVisible}
-              onChange={(event) => onHivoPetVisibleChange(event.target.checked)}
-            />
+            <span>{t("Show interactive Hivo character")}</span>
+            <StudioSpringCheck checked={hivoPetVisible} ariaLabel={t("Show interactive Hivo character")} onChange={onHivoPetVisibleChange} />
           </label>
         </section>
 
@@ -7535,23 +8356,12 @@ function SettingsDialog({
 
         <div className="settings-grid">
           <label>
-            Provider type
-            <select
-              value={form.providerType}
-              onChange={(event) =>
-                setForm((current) => ({
-                  ...current,
-                  providerType: event.target.value as ModelProviderType
-                }))
-              }
-            >
-              <option value="ollama">Ollama local provider</option>
-              <option value="openai_compatible">OpenAI-compatible cloud/private provider</option>
-            </select>
+            {t("Provider type")}
+            <StudioGlideSelect ariaLabel={t("Provider type")} width={260} value={form.providerType} options={[{ value: "ollama", label: t("Ollama local provider") }, { value: "openai_compatible", label: t("OpenAI-compatible cloud/private provider") }]} onChange={(v) => setForm((current) => ({ ...current, providerType: v as ModelProviderType }))} />
           </label>
 
           <label>
-            Provider name
+            {t("Provider name")}
             <input
               value={form.providerName}
               onChange={(event) => setForm((current) => ({ ...current, providerName: event.target.value }))}
@@ -7559,7 +8369,7 @@ function SettingsDialog({
           </label>
 
           <label>
-            Base URL
+            {t("Base URL")}
             <input
               value={form.baseUrl}
               onChange={(event) => setForm((current) => ({ ...current, baseUrl: event.target.value }))}
@@ -7568,89 +8378,80 @@ function SettingsDialog({
 
           {!isOllama ? (
             <label>
-              API key
+              {t("API key")}
               <input
                 type="password"
                 value={form.apiKey ?? ""}
                 onChange={(event) => setForm((current) => ({ ...current, apiKey: event.target.value }))}
-                placeholder="Stored securely in a future module"
+                placeholder={t("Stored securely in a future module")}
               />
             </label>
           ) : null}
 
           <label>
-            Selected model
+            {t("Selected model")}
             {models.length > 0 ? (
-              <select
-                value={form.selectedModel}
-                onChange={(event) => setForm((current) => ({ ...current, selectedModel: event.target.value }))}
-              >
-                {models.map((model) => (
-                  <option key={model.id} value={model.name}>
-                    {model.name}
-                  </option>
-                ))}
-              </select>
+              <StudioGlideSelect ariaLabel={t("Selected model")} width={260} value={form.selectedModel} options={models.map((model) => ({ value: model.name, label: model.name }))} onChange={(v) => setForm((current) => ({ ...current, selectedModel: v }))} />
             ) : (
               <input
                 value={form.selectedModel}
                 onChange={(event) => setForm((current) => ({ ...current, selectedModel: event.target.value }))}
-                placeholder={isOllama ? "qwen2.5-coder:7b or llama3:8b" : "OpenAI-compatible execution is not available yet"}
+                placeholder={t(isOllama ? "qwen2.5-coder:7b or llama3:8b" : "OpenAI-compatible execution is not available yet")}
               />
             )}
           </label>
 
           <label>
-            Router model
+            {t("Router model")}
             <input
               value={form.routerModel ?? ""}
               onChange={(event) => setForm((current) => ({ ...current, routerModel: event.target.value }))}
-              placeholder="Defaults to selected model"
+              placeholder={t("Defaults to selected model")}
             />
-            <small>Optional fast model for turn understanding and route decisions.</small>
+            <small>{t("Optional fast model for turn understanding and route decisions.")}</small>
           </label>
 
           <label>
-            Verifier model
+            {t("Verifier model")}
             <input
               value={form.verifierModel ?? ""}
               onChange={(event) => setForm((current) => ({ ...current, verifierModel: event.target.value }))}
-              placeholder="Defaults to selected model"
+              placeholder={t("Defaults to selected model")}
             />
-            <small>Optional independent model for claim and evidence verification.</small>
+            <small>{t("Optional independent model for claim and evidence verification.")}</small>
           </label>
 
           <label>
-            Embedding model
+            {t("Embedding model")}
             <input
               value={form.embeddingModel ?? ""}
               onChange={(event) => setForm((current) => ({ ...current, embeddingModel: event.target.value }))}
               placeholder={isOllama ? "nomic-embed-text" : "text-embedding-3-small"}
             />
-            <small>Required only for deep project-understanding questions.</small>
+            <small>{t("Required only for deep project-understanding questions.")}</small>
           </label>
         </div>
 
         <div className="settings-actions">
           <button onClick={refreshModels} disabled={busy}>
             <RefreshCw size={15} />
-            {isOllama ? "Refresh Ollama Models" : "Refresh Models"}
+            {t(isOllama ? "Refresh Ollama Models" : "Refresh Models")}
           </button>
           <button onClick={validate} disabled={busy}>
-            Validate
+            {t("Validate")}
           </button>
           <button className="primary-button" onClick={save} disabled={busy}>
-            Save
+            {t("Save")}
           </button>
           <button className="danger-button" onClick={clear} disabled={busy}>
             <Trash2 size={15} />
-            Clear
+            {t("Clear")}
           </button>
         </div>
 
         <div className={status?.isValid ? "connection-status valid" : "connection-status invalid"}>
-          {status?.isValid ? "Valid" : status ? "Invalid" : "Not configured"}
-          {status?.lastValidatedAt ? <span>Last checked: {status.lastValidatedAt}</span> : null}
+          {t(status?.isValid ? "Valid" : status ? "Invalid" : form.selectedModel ? "Not saved yet. Press Save to connect." : "Not configured")}
+          {status?.lastValidatedAt ? <span>{t("Last checked")}: <bdi>{formatCheckedAt(status.lastValidatedAt, language)}</bdi></span> : null}
         </div>
         {error ? <div className="settings-error">{error}</div> : null}
       </div>

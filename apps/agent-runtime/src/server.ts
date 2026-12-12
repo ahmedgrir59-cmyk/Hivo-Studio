@@ -17,6 +17,7 @@ import { loadConfig, type RuntimeConfig } from "./config.js";
 import { AgentRuntime, ProviderConfigurationError } from "./runtime/AgentRuntime.js";
 import { EventBus } from "./runtime/EventBus.js";
 import { SessionManager, type SessionTokenValidation } from "./runtime/SessionManager.js";
+import { ChatPrivacyLock, ChatLockError } from "./runtime/ChatPrivacyLock.js";
 import { allowedRuntimeOrigin } from "./runtime/RuntimeOriginPolicy.js";
 
 export type RuntimeServer = {
@@ -33,6 +34,7 @@ export async function buildServer(config: RuntimeConfig = loadConfig()): Promise
   const sessionManager = new SessionManager(config.storageDir, eventBus);
   await sessionManager.load();
   const runtime = new AgentRuntime(config, sessionManager);
+  const chatLock = new ChatPrivacyLock(config.chatLockFile ?? path.join(config.storageDir, "chat-lock-v1.json"));
 
   // Compute workspace fingerprint for runtime identity checking
   const workspaceFingerprint = computeWorkspaceFingerprint(config.storageDir);
@@ -51,6 +53,50 @@ export async function buildServer(config: RuntimeConfig = loadConfig()): Promise
   });
 
   app.options("*", async (_request, reply) => reply.status(204).send());
+
+  // Keep the existing session-token checks intact; the privacy gate is additive.
+  app.addHook("preHandler", async (request, reply) => {
+    const params = request.params as { id?: string } | undefined;
+    const route = request.routeOptions.url ?? "";
+    if (route.startsWith("/sessions/:id") && params?.id && !chatLock.allows(params.id)) {
+      // Results already authorized by the existing Rust/runtime boundary must still be recorded.
+      if (route.endsWith("/result")) return;
+      return reply.status(423).send({ code: "chat_locked", error: "Protected chat is locked." });
+    }
+  });
+  // An in-flight result can finish durably after relock, but its response must not disclose the chat.
+  app.addHook("onSend", async (request, reply, payload) => {
+    const id = (request.params as { id?: string } | undefined)?.id;
+    if (request.routeOptions.url?.startsWith("/sessions/:id") && id && !chatLock.allows(id) && reply.statusCode !== 423 && reply.statusCode !== 401) {
+      reply.code(423).type("application/json");
+      return JSON.stringify({ code: "chat_locked", error: "Protected chat is locked." });
+    }
+    return payload;
+  });
+  app.get("/chat-lock/status", async (_request, reply) => { reply.header("Cache-Control", "no-store"); return chatLock.status(); });
+  app.get("/chat-lock/access/:id", async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const { id } = request.params as { id: string };
+    return chatLock.allows(id) ? { allowed: true, protected: chatLock.status().protectedIds.includes(id) } : reply.status(423).send({ allowed: false, protected: true });
+  });
+  app.post("/chat-lock/action", async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const body = request.body as { action?: string; id?: string; password?: string } | undefined;
+    try {
+      if (body?.action === "unlock") return chatLock.unlock(body.password);
+      if (body?.action === "relock") return chatLock.relock();
+      if (body?.action === "protect") {
+        const session = body.id ? sessionManager.getSession(body.id) : undefined;
+        if (session && ["running", "needs_approval"].includes(session.status)) return reply.status(409).send({ error: "Wait for the chat task to finish before protecting it." });
+        return chatLock.protect(body.id, body.password);
+      }
+      if (body?.action === "remove") return chatLock.remove(body.id);
+      return reply.status(400).send({ error: "Invalid chat lock action." });
+    } catch (error) {
+      if (error instanceof ChatLockError) return reply.status(error.status).send({ error: error.message });
+      return reply.status(500).send({ error: "Chat protection could not be saved or verified." });
+    }
+  });
 
   app.get("/health", async () => ({
     status: "ok",
@@ -184,12 +230,16 @@ export async function buildServer(config: RuntimeConfig = loadConfig()): Promise
       ...(allowedRuntimeOrigin(request.headers.origin) ? { "access-control-allow-origin": request.headers.origin! } : {})
     });
     const unsubscribe = eventBus.subscribe((event) => {
+      if (!chatLock.allows(id)) { reply.raw.end(); return; }
       if ("sessionId" in event && event.sessionId !== id) return;
       if (event.type === "runtime.session.updated" && event.session.id !== id) return;
       reply.raw.write(`event: ${event.type}\n`);
       reply.raw.write(`data: ${JSON.stringify(event)}\n\n`);
     });
-    request.raw.on("close", unsubscribe);
+    const lockCheck = setInterval(() => { if (!chatLock.allows(id)) reply.raw.end(); }, 1000);
+    const cleanup = () => { clearInterval(lockCheck); unsubscribe(); };
+    request.raw.on("close", cleanup);
+    reply.raw.on("close", cleanup);
   });
 
   app.post("/sessions/:id/patches/:patchId/approve", async (request, reply) => {

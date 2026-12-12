@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { open } from "@tauri-apps/plugin-dialog";
+import { open, save } from "@tauri-apps/plugin-dialog";
 import type {
   AgentStatus,
   AgentRuntimeSession,
@@ -39,7 +39,7 @@ export type CodeFreshnessStatus = {
 
 let browserDevWorkspace: WorkspaceInfo | null = null;
 
-function hasTauriRuntime() {
+export function hasTauriRuntime() {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
@@ -208,6 +208,15 @@ export async function pickWorkspaceDirectory() {
   return typeof selected === "string" ? selected : null;
 }
 
+/** Native "Save as" for a Markdown export. Returns the saved path, or null if the user cancelled / not running in Tauri. */
+export async function saveMarkdownWithDialog(defaultName: string, content: string) {
+  if (!hasTauriRuntime()) return null;
+  const target = await save({ title: "Save chat as Markdown", defaultPath: defaultName, filters: [{ name: "Markdown", extensions: ["md"] }] });
+  if (!target) return null;
+  await tauriInvoke<void>("save_markdown_file", { path: target, content });
+  return target;
+}
+
 export function getWorkspaceInfo() {
   return tauriInvoke<WorkspaceInfo>("get_workspace_info");
 }
@@ -276,6 +285,44 @@ export function createRuntimeRun(userPrompt: string, trustProfile: string) {
 
 export function appendSessionEvent(sessionId: string, eventType: string, payload: AppEvent | Record<string, unknown>) {
   return tauriInvoke<void>("append_session_event", { sessionId, eventType, payload });
+}
+
+export type SystemResourceSnapshot = {
+  cpuUsage: number;
+  memoryUsed: number;
+  memoryTotal: number;
+  diskUsed: number;
+  diskTotal: number;
+  diskMount: string;
+};
+
+export type GpuSnapshot = {
+  available: boolean;
+  name?: string | null;
+  usage?: number | null;
+  vramUsed?: number | null;
+  vramTotal?: number | null;
+  source?: string | null;
+};
+
+export type FsEntry = { name: string; path: string; isDir: boolean; size?: number | null; modifiedMs?: number | null };
+export type FsRoot = { name: string; path: string; kind: string };
+export type FsListing = { path: string; parent?: string | null; entries: FsEntry[]; truncated: boolean };
+
+export function listFileRoots() {
+  return tauriInvoke<FsRoot[]>("list_file_roots");
+}
+
+export function listDirectory(path: string) {
+  return tauriInvoke<FsListing>("list_directory", { path });
+}
+
+export function getGpuSnapshot() {
+  return tauriInvoke<GpuSnapshot>("get_gpu_snapshot");
+}
+
+export function getSystemResourceSnapshot() {
+  return tauriInvoke<SystemResourceSnapshot>("get_system_resource_snapshot");
 }
 
 export function getSavedRuntimeSession(sessionId: string) {

@@ -1,6 +1,10 @@
 import { useState } from "react";
 import type { AgentRuntimeSession } from "@hivo/protocol";
-import { Check, ChevronDown, ChevronRight, Circle, CircleAlert, FileDiff, LoaderCircle, Zap } from "lucide-react";
+import type { SystemResourceSnapshot } from "../../lib/tauri";
+import ThoughtLine from "./ThoughtLine";
+import { useLocale } from "./locale";
+import { useDismiss } from "./useDismiss";
+import { Activity, Check, ChevronDown, ChevronRight, Circle, CircleAlert, FileDiff, LoaderCircle, Zap } from "lucide-react";
 import { currentExecutionActivity, displayTasks, sessionIndicator, stepEvidence, STAGE_LABELS } from "./studio-state";
 
 export function SessionSignal({ status }: { status: string }) {
@@ -15,6 +19,7 @@ export function SessionSignal({ status }: { status: string }) {
 export function StudioPhaseCard({ session, onDetails, onChanges }: {
   session: AgentRuntimeSession; onDetails: () => void; onChanges: () => void;
 }) {
+  const { t } = useLocale();
   const [expanded, setExpanded] = useState(false);
   const [openedStepId, setOpenedStepId] = useState<string | null>(null);
   const tasks = displayTasks(session);
@@ -23,13 +28,24 @@ export function StudioPhaseCard({ session, onDetails, onChanges }: {
   const stage = STAGE_LABELS[session.lifecycleStage] ?? "Working";
   const changed = new Set(session.patchProposals.flatMap((patch) => patch.filesChanged.map((file) => file.path))).size;
   const activity = currentExecutionActivity(session.status, current?.title, session.progressEvents, stage);
+  const thoughtSteps = session.progressEvents.map((event) => event.summary?.trim() ?? "").filter(Boolean).slice(-12);
   return <section className="studio-phase-card" aria-label="Execution steps">
     <button className="studio-phase-summary" onClick={() => { setExpanded(!expanded); setOpenedStepId(null); }} aria-expanded={expanded} type="button">
       {session.status === "running" ? <LoaderCircle size={17} className="spin-icon" aria-label="Running" /> : session.status === "completed" ? <Check size={17} /> : session.status === "needs_approval" ? <CircleAlert size={17} /> : <Circle size={17} />}
       <span><strong>Execution steps · {stage}</strong><small>{tasks.length ? `${completed} / ${tasks.length} completed` : "Waiting for task details"}</small></span>
       <ChevronDown size={16} className={expanded ? "studio-chevron-open" : ""} />
     </button>
-    {activity && !expanded ? <p className="studio-inline-current" aria-live="polite">{activity}</p> : null}
+    {!expanded && (session.status === "running" || thoughtSteps.length > 0) ? (
+      <ThoughtLine
+        label={session.status === "running" ? (activity || t("Working…")) : t("Thinking…")}
+        doneLabel={t("Thought for")}
+        steps={thoughtSteps}
+        working={session.status === "running"}
+        fontSize={14}
+        glyphColor="var(--studio-amber)"
+        className="studio-thought-line"
+      />
+    ) : null}
     {expanded ? <div className="studio-phase-body">
       {tasks.length ? <ol className="studio-task-list">{tasks.map((task) => {
         const planDetail = session.plan?.steps.find((planned) => planned.id === task.id)?.detail;
@@ -62,18 +78,36 @@ export function StudioPhaseCard({ session, onDetails, onChanges }: {
   </section>;
 }
 
-export function StudioResources({ session }: { session: AgentRuntimeSession | null }) {
+export function StudioResources({ session, snapshot, gpu, onOpenChart }: { session: AgentRuntimeSession | null; snapshot: SystemResourceSnapshot | null; gpu?: { available: boolean; usage?: number | null; vramUsed?: number | null; vramTotal?: number | null } | null; onOpenChart?: () => void }) {
+  const { t } = useLocale();
   const [expanded, setExpanded] = useState(false);
-  return <div className="studio-resources-wrap">
+  useDismiss(expanded, "[data-resources-popover]", () => setExpanded(false));
+  const toGb = (value: number) => (value / (1024 ** 3)).toFixed(1);
+  const cpu = snapshot ? `${Math.round(snapshot.cpuUsage)}%` : "—";
+  const ram = snapshot ? `${toGb(snapshot.memoryUsed)}/${toGb(snapshot.memoryTotal)} GB` : "—";
+  const disk = snapshot ? `${toGb(snapshot.diskUsed)}/${toGb(snapshot.diskTotal)} GB` : "—";
+  return <div className="studio-resources-wrap" data-resources-popover>
     {expanded ? <div className="studio-resource-details" role="status">
-      <strong>Device telemetry is not connected</strong>
-      <p>This runtime does not report CPU, memory, GPU or disk readings. No estimated readings are displayed.</p>
+      {snapshot ? <>
+        <strong>{t("Device readings")}</strong>
+        <dl className="studio-resource-list">
+          <div><dt>CPU</dt><dd>{cpu}</dd></div>
+          <div><dt>RAM</dt><dd>{ram}</dd></div>
+          <div><dt>GPU</dt><dd>{gpu?.usage != null ? `${Math.round(gpu.usage)}%` : "—"}</dd></div>
+          <div><dt>VRAM</dt><dd>{gpu?.vramUsed != null ? `${toGb(gpu.vramUsed)}${gpu.vramTotal ? `/${toGb(gpu.vramTotal)}` : ""} GB` : "—"}</dd></div>
+          <div><dt>Disk</dt><dd>{disk}</dd></div>
+        </dl>
+        <p>{snapshot.diskMount}</p>
+      </> : <>
+        <strong>{t("Device telemetry is not connected")}</strong>
+        <p>{t("This runtime does not report CPU, memory, GPU or disk readings. No estimated readings are displayed.")}</p>
+      </>}
+      {onOpenChart ? <button type="button" className="studio-resource-chart-link" onClick={onOpenChart}>{t("Open live usage chart")}</button> : null}
       {session?.providerTelemetry ? <p>Provider requests: {session.providerTelemetry.realProviderRequestCount} · Errors: {session.providerTelemetry.providerFailureCount}</p> : null}
     </div> : null}
-    <button className="studio-resources" onClick={() => setExpanded((value) => !value)} aria-expanded={expanded} type="button">
-      <span className="studio-resource-state"><i />Device readings unavailable</span>
-      <span>CPU <b>—</b></span><span>RAM <b>—</b></span><span>GPU <b>—</b></span><span>VRAM <b>—</b></span><span>Disk <b>—</b></span>
-      <ChevronDown size={12} />
+    <button className="studio-resources studio-resources-icon" onClick={() => setExpanded((value) => !value)} aria-expanded={expanded} type="button" title={snapshot ? t("Live device readings") : t("Device readings unavailable")} aria-label={snapshot ? t("Live device readings") : t("Device readings unavailable")}>
+      <Activity size={16} strokeWidth={1.8} />
+      <i className={snapshot ? "is-live" : ""} aria-hidden="true" />
     </button>
   </div>;
 }

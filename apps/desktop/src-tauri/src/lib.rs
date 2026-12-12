@@ -39,6 +39,7 @@ fn build_state() -> Result<AppState, String> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let state = Arc::new(build_state().expect("failed to initialize app state"));
+    security::chat_privacy::start_windows_monitor();
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -48,6 +49,7 @@ pub fn run() {
             commands::workspace::get_workspace_info,
             commands::workspace::list_workspace_files,
             commands::workspace::read_workspace_file,
+            commands::workspace::save_markdown_file,
             commands::git::get_git_status,
             commands::git::get_git_diff,
             commands::terminal::run_workspace_command,
@@ -64,6 +66,10 @@ pub fn run() {
             commands::sessions::get_tasks_for_session,
             commands::sessions::get_agent_statuses,
             commands::system::open_external_target,
+            commands::system::get_system_resource_snapshot,
+            commands::system::get_gpu_snapshot,
+            commands::system::list_file_roots,
+            commands::system::list_directory,
             commands::system::get_code_freshness_status,
             commands::system::restart_with_latest_code,
             commands::model_provider::validate_model_provider,

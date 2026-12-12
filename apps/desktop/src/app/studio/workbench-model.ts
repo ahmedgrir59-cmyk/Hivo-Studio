@@ -119,6 +119,33 @@ export function collectWorkbenchFiles(proposals: PatchProposal[], events: Runtim
   return [...files.values()];
 }
 
+/** Every saved version of each file, oldest first, one per patch proposal that touched it. */
+export function collectFileVersions(proposals: PatchProposal[]): Map<string, WorkbenchFile[]> {
+  const result = new Map<string, WorkbenchFile[]>();
+  for (const proposal of proposals) {
+    for (const file of collectWorkbenchFiles([proposal], [])) {
+      const list = result.get(file.path) ?? [];
+      list.push(file);
+      result.set(file.path, list);
+    }
+  }
+  return result;
+}
+
+export type TurnFile = { path: string; added?: number; removed?: number; status: PatchProposal["status"]; proposalId: string };
+
+/** Files changed by proposals created during one conversation turn (from a user message up to the next one). */
+export function filesForTurn(proposals: PatchProposal[], turnStart: string, turnEnd?: string): TurnFile[] {
+  const out = new Map<string, TurnFile>();
+  for (const proposal of proposals) {
+    if (proposal.createdAt < turnStart || (turnEnd && proposal.createdAt >= turnEnd)) continue;
+    for (const file of collectWorkbenchFiles([proposal], [])) {
+      out.set(file.path, { path: file.path, added: file.added, removed: file.removed, status: proposal.status, proposalId: proposal.id });
+    }
+  }
+  return [...out.values()];
+}
+
 export function followAgentFile(files: WorkbenchFile[], events: RuntimeProgressEvent[], selected: string | null, following: boolean): string | null {
   if (following) {
     for (let index = events.length - 1; index >= 0; index--) {

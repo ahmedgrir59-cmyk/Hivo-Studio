@@ -49,10 +49,11 @@ pub fn create_mock_session(
 }
 
 #[tauri::command]
-pub fn get_tasks_for_session(
+pub async fn get_tasks_for_session(
     session_id: String,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<Task>, String> {
+    crate::security::chat_privacy::ensure_chat_access(&session_id).await?;
     let db = state
         .db
         .lock()
@@ -62,10 +63,11 @@ pub fn get_tasks_for_session(
 }
 
 #[tauri::command]
-pub fn get_agent_statuses(
+pub async fn get_agent_statuses(
     session_id: String,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<AgentStatus>, String> {
+    crate::security::chat_privacy::ensure_chat_access(&session_id).await?;
     let db = state
         .db
         .lock()
@@ -123,17 +125,19 @@ pub fn append_session_event(
 }
 
 #[tauri::command]
-pub fn get_saved_runtime_session(
+pub async fn get_saved_runtime_session(
     session_id: String,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Value, String> {
-    let db = state
-        .db
-        .lock()
-        .map_err(|_| "Database lock poisoned".to_string())?;
-    db.get_saved_runtime_session_snapshot(&session_id)
-        .map_err(|err| format!("Failed to load saved runtime session: {err}"))?
-        .ok_or_else(|| "No saved runtime session snapshot was found for this chat.".to_string())
+    crate::security::chat_privacy::ensure_chat_access(&session_id).await?;
+    let snapshot = {
+        let db = state.db.lock().map_err(|_| "Database lock poisoned".to_string())?;
+        db.get_saved_runtime_session_snapshot(&session_id)
+            .map_err(|err| format!("Failed to load saved runtime session: {err}"))?
+            .ok_or_else(|| "No saved runtime session snapshot was found for this chat.".to_string())?
+    };
+    crate::security::chat_privacy::ensure_chat_access(&session_id).await?;
+    Ok(snapshot)
 }
 
 #[tauri::command]

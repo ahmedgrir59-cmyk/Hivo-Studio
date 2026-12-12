@@ -1,1 +1,1 @@
-{"main":{"identifier":"main","description":"Permissions for the main desktop window.","local":true,"windows":["main"],"permissions":["core:default","dialog:default"]}}
+{"main":{"identifier":"main","description":"Permissions for the main desktop window.","local":true,"windows":["main"],"permissions":["core:default","dialog:default","dialog:allow-save","core:webview:allow-set-webview-zoom"]}}

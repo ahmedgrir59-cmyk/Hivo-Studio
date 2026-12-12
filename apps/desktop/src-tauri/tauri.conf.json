@@ -14,9 +14,14 @@
       {
         "title": "Hivo Studio",
         "width": 1440,
-        "height": 920,
+        "height": 720,
         "minWidth": 1100,
-        "minHeight": 720
+        "minHeight": 480,
+        "resizable": true,
+        "maximizable": true,
+        "minimizable": true,
+        "decorations": true,
+        "zoomHotkeysEnabled": true
       }
     ]
   },

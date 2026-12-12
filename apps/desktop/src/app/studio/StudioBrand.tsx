@@ -1,11 +1,11 @@
 import { useId, type CSSProperties } from "react";
 import { topicIconKey } from "./topic-icons";
 import {
-  Archive, ArrowUpRight, BarChart3, Blocks, Bot, Box, BrainCircuit, Calculator, Bug, GraduationCap, Database, ShoppingBag, Smartphone, LockKeyhole,
-  Brush, Check, Code2, FileCode2, FlaskConical, Folder, FolderOpen,
+  Archive, ArrowUpRight, Asterisk, Atom, BarChart3, Blocks, Bot, Box, BrainCircuit, Calculator, Bug, GraduationCap, Database, ShoppingBag, Smartphone, LockKeyhole,
+  Brush, Check, Code2, FileCode2, FlaskConical, Flower2, Folder, FolderOpen,
   GitBranch, HeartPulse, History, Hospital, Layers3, Leaf, Lightbulb,
   MessageCircle, Monitor, Plus, Search, Settings2, ShieldCheck,
-  Sparkles, TerminalSquare, Trash2, Workflow, type LucideIcon
+  Sparkles, TerminalSquare, Trash2, Waves, Workflow, FileText, Gamepad2, Wallet, Image as ImageIcon, Server, Mail, type LucideIcon
 } from "lucide-react";
 
 type IconTone = "amber" | "sage" | "teal" | "peach" | "lilac" | "slate";
@@ -67,7 +67,17 @@ const icons: Record<string, IconDefinition> = {
   hospital: { icon: Hospital, tone: "teal" },
   health: { icon: HeartPulse, tone: "peach" },
   nlp: { icon: BrainCircuit, tone: "lilac" },
-  landing: { icon: Leaf, tone: "teal" }
+  landing: { icon: Leaf, tone: "teal" },
+  asterisk: { icon: Asterisk, tone: "amber" },
+  bloom: { icon: Flower2, tone: "peach" },
+  wave: { icon: Waves, tone: "teal" },
+  orbit: { icon: Atom, tone: "lilac" },
+  docs: { icon: FileText, tone: "slate" },
+  game: { icon: Gamepad2, tone: "lilac" },
+  finance: { icon: Wallet, tone: "sage" },
+  media: { icon: ImageIcon, tone: "peach" },
+  server: { icon: Server, tone: "slate" },
+  mail: { icon: Mail, tone: "teal" }
 };
 
 function iconFor(name: string, kind: "project" | "chat" = "project"): IconDefinition {

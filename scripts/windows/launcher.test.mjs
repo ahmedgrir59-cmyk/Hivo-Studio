@@ -52,7 +52,8 @@ test("release planning pins outputs to this project and rejects arbitrary target
   assert.equal(steps[5].cwd, path.join(root, "apps", "desktop"));
   assert.equal(steps[5].env.CARGO_TARGET_DIR, path.join(root, "apps", "desktop", "src-tauri", "target"));
   assert.ok(steps[5].args.includes("--no-bundle"));
-  assert.ok(steps[5].args.includes("--locked"));
+  // no --locked: Cargo.lock must be able to update when dependencies change
+  assert.ok(!steps[5].args.includes("--locked"));
   const override = JSON.parse(steps[5].args[steps[5].args.indexOf("--config") + 1]);
   assert.equal(override.build.beforeBuildCommand, null);
 });

@@ -64,6 +64,21 @@ pub fn read_workspace_file(
     workspace.read_file(&path)
 }
 
+/// Writes a Markdown export to a path the user picked in the native save dialog. Only `.md` targets are accepted.
+#[tauri::command]
+pub fn save_markdown_file(path: String, content: String) -> Result<(), String> {
+    let target = std::path::PathBuf::from(&path);
+    let is_md = target
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .map(|ext| ext.eq_ignore_ascii_case("md"))
+        .unwrap_or(false);
+    if !is_md {
+        return Err("Exports can only be saved as .md files.".to_string());
+    }
+    std::fs::write(&target, content).map_err(|error| format!("Could not save the file: {error}"))
+}
+
 fn workspace_info(state: &Arc<AppState>) -> Result<WorkspaceInfo, String> {
     let workspace_path = {
         let workspace = state

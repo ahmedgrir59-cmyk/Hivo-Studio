@@ -1,6 +1,8 @@
 import React, { Component, type ErrorInfo, type ReactNode } from "react";
 import ReactDOM from "react-dom/client";
 import { App } from "./app/App";
+import { LocaleProvider } from "./app/studio/locale";
+import "./app/fonts.css";
 import "./app/styles.css";
 import "./app/studio/studio-theme.css";
 import "./app/studio/workbench.css";
@@ -36,7 +38,9 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, { error: Error
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
     <AppErrorBoundary>
-      <App />
+      <LocaleProvider>
+        <App />
+      </LocaleProvider>
     </AppErrorBoundary>
   </React.StrictMode>
 );

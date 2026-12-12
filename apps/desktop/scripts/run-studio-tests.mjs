@@ -8,6 +8,8 @@ const child = spawn(process.execPath, [
   "apps/desktop/scripts/studio-state.test.ts",
   "apps/desktop/scripts/studio-activity.test.mjs",
   "apps/desktop/scripts/chat-layout-contract.test.mjs",
+  "apps/desktop/scripts/chat-appearance.test.mjs",
+  "apps/desktop/scripts/chat-privacy.test.mjs",
   "apps/desktop/scripts/chat-attachments.test.mjs",
   "apps/desktop/scripts/session-titles.test.mjs",
   "apps/desktop/scripts/sidebar-management.test.mjs",

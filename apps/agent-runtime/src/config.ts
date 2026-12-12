@@ -4,6 +4,7 @@ export type RuntimeConfig = {
   host: string;
   port: number;
   storageDir: string;
+  chatLockFile?: string;
   defaultMode: "real_provider";
   providerRequestTimeoutMs: number;
   maxProviderCallsPerRun: number;

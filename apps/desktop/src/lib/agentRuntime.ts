@@ -117,11 +117,12 @@ export async function runRuntimeTurn(
   sessionId: string,
   message: string,
   sessionToken?: string,
-  options?: { thinkFirst?: boolean }
+  options?: { thinkFirst?: boolean; signal?: AbortSignal }
 ) {
   await assertRuntimeAvailable();
   return runtimeFetch<RuntimeTurnResponse>(`/sessions/${sessionId}/turn`, {
     method: "POST",
+    signal: options?.signal,
     body: JSON.stringify({ message, thinkFirst: options?.thinkFirst }),
     sessionToken
   });
@@ -392,7 +393,8 @@ async function runtimeFetch<T>(path: string, init?: RequestInit & { sessionToken
         ...(requestInit.headers ?? {})
       }
     });
-  } catch {
+  } catch (error) {
+    if (requestInit.signal?.aborted) throw error;
     throw new RuntimeUnavailableError();
   }
   if (!response.ok) {

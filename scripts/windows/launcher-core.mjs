@@ -49,7 +49,7 @@ export function buildSteps(root, nodeExe, npmCli, target, env = process.env) {
     step("Build native Windows release", [
       path.join(root, "node_modules", "@tauri-apps", "cli", "tauri.js"),
       "build", "--no-bundle", "--ci", "--target", target,
-      "--config", JSON.stringify({ build: { beforeBuildCommand: null } }), "--", "--locked"
+      "--config", JSON.stringify({ build: { beforeBuildCommand: null } })
     ], layout.desktopDir)
   ];
 }
